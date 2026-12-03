@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "canvas.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /**
@@ -130,6 +131,25 @@ void canvas_blend_coverage(Canvas *canvas, int originX, int originY, const uint8
             uint32_t outBlue = (blue * srcAlpha + (dst & 0xFF) * inverse) / 255;
             row[mx] = (outAlpha << 24) | (outRed << 16) | (outGreen << 8) | outBlue;
         }
+    }
+}
+
+void canvas_scroll(Canvas *canvas, int dx, int dy)
+{
+    int w = canvas->width;
+    int h = canvas->height;
+    if (abs(dx) >= w || abs(dy) >= h) {
+        return;
+    }
+    int copyW = w - abs(dx);
+    int srcX = dx > 0 ? dx : 0;
+    int dstX = dx > 0 ? 0 : -dx;
+    int rows = h - abs(dy);
+    for (int i = 0; i < rows; i++) {
+        int dstY = dy > 0 ? i : h - 1 - i;
+        int srcY = dstY + dy;
+        memmove(canvas->pixels + (size_t)dstY * w + dstX, canvas->pixels + (size_t)srcY * w + srcX,
+                (size_t)copyW * sizeof *canvas->pixels);
     }
 }
 

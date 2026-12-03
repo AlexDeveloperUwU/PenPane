@@ -19,6 +19,9 @@ typedef struct Overlay {
     Canvas canvas;
     bool capturesInput;
     bool pannable;
+    /** @brief Wait for the display refresh before each present (set while the board or an item is dragged).
+     */
+    bool vsync;
     unsigned char opacity;
 } Overlay;
 

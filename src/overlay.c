@@ -116,10 +116,32 @@ void overlay_raise(Overlay *overlay)
     SetWindowPos(overlay->window, HWND_TOPMOST, 0, 0, 0, 0, flags);
 }
 
+/**
+ * @brief Blocks until the compositor has shown the previous frame, so a present does not tear.
+ */
+static void wait_for_refresh(void)
+{
+    static HRESULT(WINAPI * flush)(void);
+    static bool loaded;
+    if (!loaded) {
+        loaded = true;
+        HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+        if (dwm) {
+            flush = (HRESULT(WINAPI *)(void))(void (*)(void))GetProcAddress(dwm, "DwmFlush");
+        }
+    }
+    if (flush) {
+        flush();
+    }
+}
+
 void overlay_present(Overlay *overlay, const RECT *dirty)
 {
     if (!overlay->canvas.dc) {
         return;
+    }
+    if (overlay->vsync) {
+        wait_for_refresh();
     }
     POINT position = {overlay->bounds.left, overlay->bounds.top};
     if (!overlay->pannable) {

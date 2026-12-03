@@ -179,8 +179,38 @@ static void test_origin_shifts_drawing(void)
     }
 }
 
+/**
+ * @brief Scrolling in each direction moves pixels so new(x, y) = old(x + dx, y + dy).
+ */
+static void test_canvas_scroll(void)
+{
+    const int size = 8;
+    const int shifts[][2] = {{3, 0}, {-3, 0}, {0, 2}, {0, -2}, {2, -3}, {-1, 1}, {0, 0}};
+    for (size_t s = 0; s < sizeof shifts / sizeof shifts[0]; s++) {
+        Canvas canvas;
+        assert(canvas_create(&canvas, size, size));
+        for (int i = 0; i < size * size; i++) {
+            canvas.pixels[i] = (uint32_t)i + 1;
+        }
+        int dx = shifts[s][0];
+        int dy = shifts[s][1];
+        canvas_scroll(&canvas, dx, dy);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                int sx = x + dx;
+                int sy = y + dy;
+                if (sx >= 0 && sx < size && sy >= 0 && sy < size) {
+                    assert(canvas.pixels[y * size + x] == (uint32_t)(sy * size + sx) + 1);
+                }
+            }
+        }
+        canvas_destroy(&canvas);
+    }
+}
+
 int main(void)
 {
+    test_canvas_scroll();
     test_origin_shifts_drawing();
     test_shape_label();
     test_line_arrowheads();

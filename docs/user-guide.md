@@ -52,7 +52,7 @@ The mode button in the history panel switches between the two. Each keeps its ow
 
 - hold the **middle mouse button** and drag, or
 - hold the **space bar** and drag with the left button (or the pen), or
-- with the **select tool**, press on an empty spot, hold still for half a second (the cursor turns into the move cross), then drag. Moving earlier does nothing, so the board never shifts by accident; or
+- with the **select tool**, press on an empty spot, hold still for 0.2 seconds (the cursor turns into the move cross), then drag. Moving earlier does nothing, so the board never shifts by accident; or
 - pick the **hand tool** (`G`, hidden by default; switch it on in Settings > Toolbar) and drag.
 
 `Home` brings the top-left of your drawings into view. Zoom is not available. The view is not saved when you quit.

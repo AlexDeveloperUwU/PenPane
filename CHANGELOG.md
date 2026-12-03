@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-03
+
+### Changed
+
+- Moving the whiteboard is much smoother: the board scrolls the pixels already on screen and repaints only the strip that comes into view.
+- The select tool moves the board after holding still for 0.2 seconds on empty board instead of half a second.
+
+### Fixed
+
+- The move cursor stayed on screen after lifting the pen or releasing the button at the end of a board drag.
+- Tearing while dragging the board or moving or resizing an item: these updates now wait for the display refresh. Drawing strokes are unaffected.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

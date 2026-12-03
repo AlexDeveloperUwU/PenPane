@@ -28,7 +28,7 @@
 #define TIMER_TRAY_RETRY 4
 #define TIMER_RESUME_HOTKEYS 5
 #define TIMER_HOLD_READY 6
-#define PAN_HOLD_MS 500
+#define PAN_HOLD_MS 200
 #define PAN_DRAG_SLOP_PX 4
 #define SEND_KEY_RESUME_MS 400
 #define TRAY_RETRY_FIRST_MS 2000
@@ -583,6 +583,8 @@ static void app_flush(void)
         dirty_add(&total, region);
     }
     if (!total.empty) {
+        app.overlay.vsync = app.controller.interaction == INTERACTION_MOVE ||
+                            app.controller.interaction == INTERACTION_RESIZE;
         overlay_present(&app.overlay, &total.rect);
     }
     mask_scratch_trim(SCRATCH_KEEP_BYTES);
@@ -1683,13 +1685,41 @@ static void pan_to(POINT screen)
 {
     viewport_drag(&app.view, screen.x - app.panLast.x, screen.y - app.panLast.y);
     app.panLast = screen;
-    RECT surface = wanted_surface();
-    bool resized = overlay_set_surface(&app.overlay, surface);
-    LOG("pan to view=%d,%d surface=%ld,%ld ok=%d", app.view.x, app.view.y, surface.left, surface.top,
-        resized);
-    if (resized) {
-        render_everything();
+    const uint32_t *before = app.overlay.canvas.pixels;
+    int oldX = app.overlay.canvas.originX;
+    int oldY = app.overlay.canvas.originY;
+    if (!overlay_set_surface(&app.overlay, wanted_surface())) {
+        return;
     }
+    Canvas *canvas = &app.overlay.canvas;
+    int dx = canvas->originX - oldX;
+    int dy = canvas->originY - oldY;
+    if (canvas->pixels != before || abs(dx) >= canvas->width || abs(dy) >= canvas->height) {
+        render_everything();
+        return;
+    }
+    canvas_scroll(canvas, dx, dy);
+    RECT all = canvas_area(canvas);
+    if (dx != 0) {
+        RECT strip = all;
+        if (dx > 0) {
+            strip.left = all.right - dx;
+        } else {
+            strip.right = all.left - dx;
+        }
+        render_region(&strip);
+    }
+    if (dy != 0) {
+        RECT strip = all;
+        if (dy > 0) {
+            strip.top = all.bottom - dy;
+        } else {
+            strip.bottom = all.top - dy;
+        }
+        render_region(&strip);
+    }
+    app.overlay.vsync = true;
+    overlay_present(&app.overlay, NULL);
 }
 
 /**
@@ -1725,6 +1755,24 @@ static void after_pointer_event(void)
  * @param contact true while the pointer touches or a button is held.
  */
 static void handle_pointer(int phase, POINT screen, float pressure, bool contact);
+
+/**
+ * @brief Sets the pointer shape for the current tool and pan state.
+ */
+static void refresh_cursor(void)
+{
+    LPCWSTR cursor = IDC_CROSS;
+    if (app.controller.tool == TOOL_SELECT) {
+        cursor = IDC_ARROW;
+    } else if (app.controller.tool == TOOL_TEXT) {
+        cursor = IDC_IBEAM;
+    }
+    if (app.panning || app.holdReady ||
+        (app.whiteboard && (app.controller.tool == TOOL_HAND || (GetKeyState(VK_SPACE) & 0x8000) != 0))) {
+        cursor = IDC_SIZEALL;
+    }
+    SetCursor(LoadCursorW(NULL, cursor));
+}
 
 /**
  * @brief Decides what to do with input from a pointer other than the one that is drawing.
@@ -1775,6 +1823,7 @@ static void handle_pointer(int phase, POINT screen, float pressure, bool contact
             LOG("pan end view=%d,%d", app.view.x, app.view.y);
             app.panning = false;
             app.pointerDown = false;
+            refresh_cursor();
         }
         return;
     }
@@ -1796,6 +1845,7 @@ static void handle_pointer(int phase, POINT screen, float pressure, bool contact
             controller_pointer_up(&app.controller, &sample);
         }
         app.pointerDown = false;
+        refresh_cursor();
     }
     after_pointer_event();
 }
@@ -1955,20 +2005,9 @@ static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wpar
             after_pointer_event();
         }
         return 0;
-    case WM_SETCURSOR: {
-        LPCWSTR cursor = IDC_CROSS;
-        if (app.controller.tool == TOOL_SELECT) {
-            cursor = IDC_ARROW;
-        } else if (app.controller.tool == TOOL_TEXT) {
-            cursor = IDC_IBEAM;
-        }
-        if (app.panning || app.holdReady ||
-            (app.whiteboard && (app.controller.tool == TOOL_HAND || (GetKeyState(VK_SPACE) & 0x8000) != 0))) {
-            cursor = IDC_SIZEALL;
-        }
-        SetCursor(LoadCursorW(NULL, cursor));
+    case WM_SETCURSOR:
+        refresh_cursor();
         return TRUE;
-    }
     case WM_MOUSEACTIVATE:
         return app.drawing ? MA_ACTIVATE : MA_NOACTIVATE;
     default:

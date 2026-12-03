@@ -57,7 +57,7 @@ The tool lock keeps the current tool after each stroke. It is on by default; wit
 - Copy the drawing to the clipboard or save it as PNG, with transparency in desktop mode.
 
 **Modes**
-- Desktop mode draws on a transparent layer over live content. Whiteboard mode is an infinite opaque dark canvas you can move with the middle button, the space bar, a drag after a half-second hold on empty board with the select tool, or the hand tool; exports include everything on it. Each mode keeps its own drawing and history.
+- Desktop mode draws on a transparent layer over live content. Whiteboard mode is an infinite opaque dark canvas you can move with the middle button, the space bar, a drag after a 0.2-second hold on empty board with the select tool, or the hand tool; exports include everything on it. Each mode keeps its own drawing and history.
 - With drawing off, the annotations stay visible while mouse, touch and pen input reach the applications below.
 - An eye button hides every drawing without deleting it. The trash button asks before clearing.
 

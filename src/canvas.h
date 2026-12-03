@@ -70,6 +70,14 @@ void canvas_blend_coverage(Canvas *canvas, int originX, int originY, const uint8
                            int maskHeight, Color color);
 
 /**
+ * @brief Moves the pixels so that new(x, y) = old(x + dx, y + dy); the exposed edge strips are left stale.
+ * @param canvas Canvas to scroll.
+ * @param dx Horizontal shift of the source; no-op when its magnitude reaches the width.
+ * @param dy Vertical shift of the source; no-op when its magnitude reaches the height.
+ */
+void canvas_scroll(Canvas *canvas, int dx, int dy);
+
+/**
  * @brief Rectangle of drawing coordinates the canvas covers.
  * @param canvas Canvas to describe.
  * @return Rectangle from the origin to the origin plus the size.
