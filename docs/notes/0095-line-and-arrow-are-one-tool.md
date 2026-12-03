@@ -1,6 +1,6 @@
 # 0095. Line and arrow are one tool
 
-- Status: accepted
+- Status: partly superseded by 0097 (the line has its own icon and an optional arrow tool exists)
 - Date: 2026-11-25
 
 ## Problem

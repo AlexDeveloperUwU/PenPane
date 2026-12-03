@@ -21,6 +21,8 @@
     X(ACTION_TOOL_ERASER, "tool_eraser")                                                                     \
     X(ACTION_TOOL_DIAMOND, "tool_diamond")                                                                   \
     X(ACTION_TOOL_HIGHLIGHTER, "tool_highlighter")                                                           \
+    X(ACTION_TOOL_ARROW, "tool_arrow")                                                                       \
+    X(ACTION_TOOL_HAND, "tool_hand")                                                                         \
     X(ACTION_NEXT_TOOL, "next_tool")                                                                         \
     X(ACTION_PREVIOUS_TOOL, "previous_tool")                                                                 \
     X(ACTION_CYCLE_COLOR, "cycle_color")                                                                     \
@@ -53,8 +55,7 @@ typedef enum Action {
 const char *action_name(Action action);
 
 /**
- * @brief Parses a configuration-file action name, case-insensitively. The retired "tool_arrow" means
- * "tool_line".
+ * @brief Parses a configuration-file action name, case-insensitively.
  * @param name Text such as "toggle_mode".
  * @param action Receives the parsed action on success.
  * @return true when the name is known.

@@ -65,6 +65,8 @@ typedef enum Icon {
     ICON_ALIGN_LEFT,
     ICON_ALIGN_CENTER,
     ICON_ALIGN_RIGHT,
+    ICON_LINE,
+    ICON_HAND,
     ICON_COUNT
 } Icon;
 

@@ -3,6 +3,7 @@
 | Document | What it covers |
 |---|---|
 | [overview.md](overview.md) | What PenPane is and is not |
+| [user-guide.md](user-guide.md) | Step-by-step guide for people who use PenPane: first run, drawing, the whiteboard, exporting, shortcuts, troubleshooting |
 | [usage.md](usage.md) | Starting, modes, tools, pen buttons, second screen, copy as PNG |
 | [configuration.md](configuration.md) | The `PenPane.ini` file, every setting, bindings, gestures, triggers and actions |
 | [building.md](building.md) | Toolchain, build, tests, previews, icon, API documentation, measuring, emergency exit |

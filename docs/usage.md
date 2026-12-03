@@ -7,7 +7,7 @@ Run `PenPane.exe`. It lives in the notification area. Starting it a second time 
 ## Two modes
 
 - **Desktop:** transparent layer over whatever is on screen. Turn drawing off and clicks pass through while annotations stay visible. Optional auto-fade clears them after a delay (`auto_fade_seconds` in the config, off by default).
-- **Whiteboard:** an opaque dark canvas. Desktop and whiteboard drawings are kept separately.
+- **Whiteboard:** an opaque dark canvas that has no edges. Desktop and whiteboard drawings are kept separately. Move the board with the middle mouse button, with the left button while holding the space bar, or with the hand tool (`G`); `Home` jumps back to your drawings. Copy and save as PNG include everything on the board.
 
 ## Tools
 
@@ -19,8 +19,11 @@ The application starts on the select tool, so nothing is drawn until you choose 
 | Rectangle | R | Shift makes a square |
 | Ellipse | O | Shift makes a circle |
 | Diamond | D | Shift makes an equal-sided diamond |
-| Line and arrow | L | Shift snaps to 15 degrees; the properties panel chooses no head, one head or two |
+| Line | L | Shift snaps to 15 degrees; the properties panel can add one arrowhead or two |
+| Arrow | A | a line that starts with an end arrowhead; hidden in the toolbar by default, show it in Settings > Toolbar |
 | Pen | P or X | pressure when the tablet reports it, speed based otherwise |
+| Highlighter | H | wide translucent stroke |
+| Hand | G | whiteboard only: drag to move the board (space bar or the middle button do the same with any tool) |
 | Laser | K | fading red trail, leaves nothing behind; after you lift the pen every stroke fades tail first, short ones too |
 | Text | T | Enter adds a line, Esc finishes; pressing inside a shape (or double-clicking it with the select tool) types a label centered in the shape |
 | Eraser | E | removes whole elements |
@@ -60,4 +63,6 @@ Configure the pen buttons in the tablet driver to send rarely used keys, for exa
 
 Use the copy and save buttons in the undo and redo panel, bind `copy_png` or `save_png`, or use the tray menu. The desktop drawing is exported with transparency, the whiteboard with its background. Save opens the system save dialog and writes the file in the background.
 
-Two switches in Settings, General tab, change what is exported; both are on by default. **Export the full screen** exports the whole draw screen in either mode instead of only the painted area. **Add desktop to exports** (desktop mode only) puts the drawing over a screenshot of what is behind it, without the overlay or the tool panels, so the PNG is opaque. The matching config keys are `export_full_screen` and `export_background`.
+On the whiteboard the export always covers everything on the board plus a small margin, however far you panned (an empty board exports the screen). A board larger than 16384 pixels on a side, or 64 million pixels in total, is refused with a notice; erase or move the far-away drawings first.
+
+Two switches in Settings, General tab, change what is exported; both are on by default. **Export the full screen** exports the whole draw screen in desktop mode instead of only the painted area. **Add desktop to exports** (desktop mode only) puts the drawing over a screenshot of what is behind it, without the overlay or the tool panels, so the PNG is opaque. The matching config keys are `export_full_screen` and `export_background`.

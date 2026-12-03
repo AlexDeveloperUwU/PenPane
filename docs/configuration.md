@@ -17,12 +17,12 @@ The application reads one plain-text file. Every key is optional: a missing key 
 |---|---|---|---|
 | `double_press_ms` | `300` | 50 to 2000 | Maximum gap between the two presses of a double gesture. Also the delay added to a single gesture on keys that have a double binding. |
 | `long_press_ms` | `600` | 200 to 5000 | How long a key or button must stay down for a long gesture. |
-| `default_tool` | `select` | `select`, `rectangle`, `ellipse`, `diamond`, `line`, `pen`, `laser`, `text`, `eraser` | Tool active when the application starts. The default is the select tool, so nothing is drawn by accident. The old name `arrow` still works and means `line`, because the line tool also draws arrows. |
-| `hidden_tools` | `diamond` | comma separated tool names | Tools left out of the toolbar. Their shortcuts still work. At least one tool must stay visible. The settings window writes this line for you. The old name `arrow` is ignored here; hide `line` to hide both. |
-| `tool_order` | `select, pen, eraser, text, rectangle, ellipse, diamond, line, laser` | comma separated tool names | Order of the tool buttons in the toolbar. Tools you leave out follow the listed ones in the default order; unknown or repeated names reject the whole line. The number keys follow this order: `1` is the first visible tool, `2` the second, and so on up to `0` for the tenth. The letter shortcuts do not change. The old name `arrow` is ignored. |
+| `default_tool` | `select` | `select`, `rectangle`, `ellipse`, `diamond`, `line`, `arrow`, `pen`, `highlighter`, `laser`, `text`, `eraser`, `hand` | Tool active when the application starts. The default is the select tool, so nothing is drawn by accident. |
+| `hidden_tools` | `diamond, arrow, hand` | comma separated tool names | Tools left out of the toolbar. Their shortcuts still work. At least one tool must stay visible. The settings window writes this line for you. To show the arrow or hand button, remove `arrow` or `hand` from this list. |
+| `tool_order` | `select, pen, highlighter, eraser, text, rectangle, ellipse, diamond, line, arrow, hand, laser` | comma separated tool names | Order of the tool buttons in the toolbar. Tools you leave out follow the listed ones in the default order; unknown or repeated names reject the whole line. The number keys follow this order: `1` is the first visible tool, `2` the second, and so on up to `0` for the tenth. The letter shortcuts do not change. |
 | `default_stroke_index` | `0` | 0 to 4 | Index of the stroke color preset used at start. |
 | `palette_pastel` | `false` | boolean | Show a second row of pastel stroke colors in the properties panel. The settings window has the same switch. |
-| `export_full_screen` | `true` | boolean | Export the whole draw screen instead of only the painted area (copy and save as PNG, both modes). The settings window has the same switch. |
+| `export_full_screen` | `true` | boolean | Export the whole draw screen instead of only the painted area (copy and save as PNG, desktop mode; the whiteboard always exports everything on the board). The settings window has the same switch. |
 | `export_background` | `true` | boolean | Desktop mode only: put the exported drawing over a screenshot of the desktop behind it, without the overlay or tool panels. The settings window has the same switch. |
 | `debug_log` | `false` | boolean | Write `PenPane.log` next to the executable: one timestamped line per start-up, configuration result, mode change, window failure, display, lock or resume event, tray notice and crash. No pointer movement, drawings or typed text. Capped at 1 MB with the older file kept as `PenPane.log.1`. The settings window has the same switch. |
 | `custom_color` | none | `#RRGGBB` | Adds one swatch to a "custom" row under the stroke colors. Repeat the line for more, up to 18 (extra lines are skipped). The leading `#` is optional. |
@@ -107,9 +107,9 @@ Because a `double` binding makes the single action wait for the window to expire
 
 ### Actions
 
-`toggle_overlay`, `toggle_mode`, `tool_select`, `tool_rectangle`, `tool_ellipse`, `tool_line`, `tool_pen`, `tool_laser`, `tool_text`, `tool_eraser`, `tool_diamond`, `tool_highlighter`, `next_tool`, `previous_tool`, `cycle_color`, `cycle_width`, `undo`, `redo`, `clear`, `toggle_laser`, `toggle_tool_lock`, `copy_png`, `save_png`, `toggle_drawings`, `ask_clear`, `open_settings`, `emergency_exit`.
+`toggle_overlay`, `toggle_mode`, `tool_select`, `tool_rectangle`, `tool_ellipse`, `tool_line`, `tool_pen`, `tool_laser`, `tool_text`, `tool_eraser`, `tool_diamond`, `tool_highlighter`, `tool_arrow`, `tool_hand`, `next_tool`, `previous_tool`, `cycle_color`, `cycle_width`, `undo`, `redo`, `clear`, `toggle_laser`, `toggle_tool_lock`, `copy_png`, `save_png`, `toggle_drawings`, `ask_clear`, `open_settings`, `emergency_exit`.
 
-Names are case-insensitive. The old name `tool_arrow` still loads and means `tool_line`.
+Names are case-insensitive.
 
 ## Learn mode
 

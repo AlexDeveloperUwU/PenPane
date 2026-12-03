@@ -186,8 +186,14 @@ void controller_set_tool(Controller *controller, Tool tool)
     if (controller->tool == TOOL_SELECT && controller->scene) {
         clear_selection(controller);
     }
+    Tool previous = controller->tool;
     controller->tool = tool;
     Style *style = &controller->style;
+    if (tool == TOOL_ARROW) {
+        style->arrowHeads = ARROW_HEAD_END;
+    } else if (previous == TOOL_ARROW && tool == TOOL_LINE) {
+        style->arrowHeads = ARROW_HEAD_NONE;
+    }
     int widthIndex = style_width_index(style);
     style->highlighter = tool == TOOL_HIGHLIGHTER;
     style->width = style_width_preset(style, widthIndex);
@@ -242,8 +248,8 @@ static float pen_pressure(const Style *style, const PointerSample *sample)
 static bool begin_draft(Controller *controller, const PointerSample *sample)
 {
     static const ElementType TYPES[TOOL_COUNT] = {
-        ELEMENT_PEN, ELEMENT_RECTANGLE, ELEMENT_ELLIPSE, ELEMENT_LINE,    ELEMENT_PEN,
-        ELEMENT_PEN, ELEMENT_TEXT,      ELEMENT_PEN,     ELEMENT_DIAMOND, ELEMENT_PEN};
+        ELEMENT_PEN,  ELEMENT_RECTANGLE, ELEMENT_ELLIPSE, ELEMENT_LINE, ELEMENT_PEN,  ELEMENT_PEN,
+        ELEMENT_TEXT, ELEMENT_PEN,       ELEMENT_DIAMOND, ELEMENT_PEN,  ELEMENT_LINE, ELEMENT_PEN};
     controller->draft = element_make(TYPES[controller->tool], &controller->style);
     controller->hasDraft = true;
     controller->draft.from = sample->position;
@@ -513,6 +519,8 @@ void controller_pointer_down(Controller *controller, const PointerSample *sample
             trail_begin(&controller->laser);
             extend_trail(controller, &controller->laser, sample->position, sample->timeMs);
         }
+        break;
+    case TOOL_HAND:
         break;
     case TOOL_TEXT:
         controller->draft = element_make(ELEMENT_TEXT, &controller->style);

@@ -285,6 +285,26 @@ static void test_shift_constraints(void)
 }
 
 /**
+ * @brief The arrow tool draws a line with an end arrowhead and the line tool goes back to a plain line.
+ */
+static void test_arrow_tool(void)
+{
+    Fixture fixture;
+    fixture_init(&fixture);
+    controller_set_tool(&fixture.controller, TOOL_ARROW);
+    drag(&fixture, 100, 100, 200, 160, false);
+    assert(fixture.scene.items[0].type == ELEMENT_LINE);
+    assert(fixture.scene.items[0].style.arrowHeads == ARROW_HEAD_END);
+    controller_set_tool(&fixture.controller, TOOL_LINE);
+    drag(&fixture, 100, 300, 200, 360, false);
+    assert(fixture.scene.items[1].style.arrowHeads == ARROW_HEAD_NONE);
+    controller_set_tool(&fixture.controller, TOOL_HAND);
+    drag(&fixture, 100, 500, 300, 560, false);
+    assert(fixture.scene.count == 2);
+    fixture_destroy(&fixture);
+}
+
+/**
  * @brief Tiny shapes are discarded and the tool does not report as finished.
  */
 static void test_tiny_shape_discarded(void)
@@ -539,6 +559,7 @@ int main(void)
     test_eraser_marks_then_removes();
     test_eraser_cancel_keeps_elements();
     test_shift_constraints();
+    test_arrow_tool();
     test_tiny_shape_discarded();
     test_text_editing();
     test_laser_is_transient();

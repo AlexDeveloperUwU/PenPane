@@ -153,8 +153,35 @@ static void test_shape_label(void)
     canvas_destroy(&canvas);
 }
 
+/**
+ * @brief An element far from the monitor, or at negative board coordinates, lands at the pixel the canvas
+ * origin implies; this is what the panned whiteboard and its export rely on.
+ */
+static void test_origin_shifts_drawing(void)
+{
+    static const int ORIGINS[2][2] = {{5000, -3000}, {-400, 700}};
+    for (int i = 0; i < 2; i++) {
+        Canvas canvas;
+        assert(canvas_create(&canvas, CANVAS_SIZE, CANVAS_SIZE));
+        canvas.originX = ORIGINS[i][0];
+        canvas.originY = ORIGINS[i][1];
+        Style style = style_default();
+        style.corners = CORNERS_SHARP;
+        Element element = element_make(ELEMENT_RECTANGLE, &style);
+        element.from = (Point){(float)canvas.originX + 20.0f, (float)canvas.originY + 30.0f};
+        element.to = (Point){(float)canvas.originX + 100.0f, (float)canvas.originY + 90.0f};
+        RECT clip = canvas_area(&canvas);
+        assert(clip.left == ORIGINS[i][0] && clip.bottom == ORIGINS[i][1] + CANVAS_SIZE);
+        render_element(&canvas, &element, &clip);
+        assert((canvas.pixels[30 * CANVAS_SIZE + 20] >> 24) != 0);
+        assert((canvas.pixels[10 * CANVAS_SIZE + 10] >> 24) == 0);
+        canvas_destroy(&canvas);
+    }
+}
+
 int main(void)
 {
+    test_origin_shifts_drawing();
     test_shape_label();
     test_line_arrowheads();
     test_rectangle_corners();

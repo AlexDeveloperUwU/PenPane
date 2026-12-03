@@ -32,11 +32,14 @@ The program starts on the select tool, so nothing is drawn until you pick a draw
 | Rectangle | R |
 | Ellipse | O |
 | Diamond | D |
-| Line and arrow | L |
+| Line | L |
+| Arrow (hidden by default) | A |
 | Pen | P or X |
+| Highlighter | H |
 | Laser | K |
 | Text | T |
 | Eraser | E |
+| Hand (hidden by default; whiteboard: move the board) | G |
 | Tool by place in the toolbar | 1 to 9, 0 for the tenth |
 | Tool lock | Q |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
@@ -46,7 +49,7 @@ The tool lock keeps the current tool after each stroke. It is on by default; wit
 ## Features
 
 **Drawing**
-- Selection (move, resize, delete), rectangle, ellipse, diamond, line (plain, or with one or two arrowheads), pen, laser pointer, text and eraser.
+- Selection (move, resize, delete), rectangle, ellipse, diamond, line (plain, or with one or two arrowheads), an optional arrow button, pen, highlighter, laser pointer, text and eraser.
 - Stroke and background colors, three widths plus pen pressure, solid, dashed and dotted styles, opacity, and unlimited undo and redo.
 - Colors: five presets, a color picker with a hex field, an optional pastel row, and your own colors from the configuration file.
 - Real pen pressure when the tablet reports it; otherwise the stroke width follows speed, using the model measured from Excalidraw.
@@ -54,7 +57,7 @@ The tool lock keeps the current tool after each stroke. It is on by default; wit
 - Copy the drawing to the clipboard or save it as PNG, with transparency in desktop mode.
 
 **Modes**
-- Desktop mode draws on a transparent layer over live content. Whiteboard mode is an opaque dark canvas. Each keeps its own drawing and history.
+- Desktop mode draws on a transparent layer over live content. Whiteboard mode is an infinite opaque dark canvas you can move with the middle button, the space bar, a drag after a half-second hold on empty board with the select tool, or the hand tool; exports include everything on it. Each mode keeps its own drawing and history.
 - With drawing off, the annotations stay visible while mouse, touch and pen input reach the applications below.
 - An eye button hides every drawing without deleting it. The trash button asks before clearing.
 
@@ -104,7 +107,7 @@ Measured on Windows 11 with the real executable (see [docs/measurements.md](docs
 - Programs running as administrator, and the secure desktop used by UAC prompts, are protected from normal processes: pen button bindings and mouse triggers may not reach PenPane while such a window has the focus, and it may not be able to draw over them. Run PenPane elevated only if you need this. The same applies to the Pen keys helper when the tablet driver runs elevated.
 - Applications in exclusive full-screen mode (some games and video players) cover every overlay. Borderless full-screen windows work.
 - Real pen pressure and multi-monitor setups are not covered by the automated tests; they were not verified on real tablet hardware or on more than one display by the author.
-- The only export is a PNG, to the clipboard or to a file. There is no light theme, zoom, pan, image support or collaboration.
+- The only export is a PNG, to the clipboard or to a file. There is no light theme, zoom, image support or collaboration, and the desktop mode cannot pan.
 
 ## Building from source
 
@@ -120,7 +123,7 @@ The result is `build\PenPane.exe`. Details, measuring and API documentation are 
 
 ## Documentation and contributing
 
-- Start with [docs/README.md](docs/README.md). Decisions are recorded one per file in [docs/notes](docs/notes/index.md).
+- New to PenPane? Read the [user guide](docs/user-guide.md). Everything else starts at [docs/README.md](docs/README.md). Decisions are recorded one per file in [docs/notes](docs/notes/index.md).
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and follow the [code of conduct](CODE_OF_CONDUCT.md).
 - Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 

@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- An infinite whiteboard. Move the board with the middle mouse button, the space bar plus the left button, a drag after holding still for half a second on empty board with the select tool, or the new hand tool (`G`); `Home` shows your drawings again. Copy and save as PNG now include everything on the board, with a margin, and refuse boards larger than 16384 pixels on a side or 64 million pixels with a notice.
+- An optional Arrow tool (`A`, `tool_arrow`) that draws a line with an end arrowhead. It is hidden by default; switch it on in Settings > Toolbar. Configuration files from 0.8 do not list it, so it appears for them until `arrow` is added to `hidden_tools`.
+- A hand tool (`G`, `tool_hand`) for moving the whiteboard. It is hidden by default; switch it on in Settings > Toolbar.
+- A user guide, `docs/user-guide.md`.
+
+### Changed
+
+- The Line tool shows a plain line instead of an arrow, so it is no longer mistaken for the arrow.
+- `arrow` and `tool_arrow` are real tool and action names again instead of aliases of `line`.
+- The tool tables in the README and `docs/usage.md` and the `default_tool` and `tool_order` entries in `docs/configuration.md` list the highlighter, arrow and hand tools.
+
 ## [0.8.0] - 2026-11-25
 
 ### Added

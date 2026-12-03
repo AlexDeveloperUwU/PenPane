@@ -322,9 +322,9 @@ static int dialog_header_add(UiLayout *layout, float scale, int width, PanelId p
 }
 
 /** @brief Tool names shown in the settings tabs, indexed by Tool. */
-static const wchar_t *const TOOL_LABELS[TOOL_COUNT] = {L"Select",  L"Rectangle",  L"Ellipse", L"Line",
-                                                       L"Pen",     L"Laser",      L"Text",    L"Eraser",
-                                                       L"Diamond", L"Highlighter"};
+static const wchar_t *const TOOL_LABELS[TOOL_COUNT] = {L"Select",  L"Rectangle",   L"Ellipse", L"Line",
+                                                       L"Pen",     L"Laser",       L"Text",    L"Eraser",
+                                                       L"Diamond", L"Highlighter", L"Arrow",   L"Hand"};
 
 /** @brief Sizes and positions shared by every tab of the settings dialog, in device pixels. */
 typedef struct SettingsMetrics {

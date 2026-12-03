@@ -495,6 +495,21 @@ static bool draw_icon(Pen *pen, Icon icon)
         line(pen, 13.0f, 3.0f, 7.4f, 3.0f);
         line(pen, 13.0f, 3.0f, 13.0f, 8.6f);
         break;
+    case ICON_LINE:
+        line(pen, 3.0f, 13.0f, 13.0f, 3.0f);
+        break;
+    case ICON_HAND:
+        line(pen, 8.0f, 2.0f, 8.0f, 14.0f);
+        line(pen, 2.0f, 8.0f, 14.0f, 8.0f);
+        line(pen, 8.0f, 2.0f, 6.0f, 4.2f);
+        line(pen, 8.0f, 2.0f, 10.0f, 4.2f);
+        line(pen, 8.0f, 14.0f, 6.0f, 11.8f);
+        line(pen, 8.0f, 14.0f, 10.0f, 11.8f);
+        line(pen, 2.0f, 8.0f, 4.2f, 6.0f);
+        line(pen, 2.0f, 8.0f, 4.2f, 10.0f);
+        line(pen, 14.0f, 8.0f, 11.8f, 6.0f);
+        line(pen, 14.0f, 8.0f, 11.8f, 10.0f);
+        break;
     case ICON_PEN:
         draw_pencil(pen);
         break;
@@ -693,8 +708,8 @@ void icon_draw(Canvas *canvas, Icon icon, float centerX, float centerY, float si
 
 Icon icon_for_tool(int tool)
 {
-    static const Icon icons[TOOL_COUNT] = {ICON_SELECT,  ICON_RECTANGLE,  ICON_ELLIPSE, ICON_ARROW,
-                                           ICON_PEN,     ICON_LASER,      ICON_TEXT,    ICON_ERASER,
-                                           ICON_DIAMOND, ICON_HIGHLIGHTER};
+    static const Icon icons[TOOL_COUNT] = {ICON_SELECT,  ICON_RECTANGLE,   ICON_ELLIPSE, ICON_LINE,
+                                           ICON_PEN,     ICON_LASER,       ICON_TEXT,    ICON_ERASER,
+                                           ICON_DIAMOND, ICON_HIGHLIGHTER, ICON_ARROW,   ICON_HAND};
     return (unsigned)tool < TOOL_COUNT ? icons[tool] : ICON_NONE;
 }

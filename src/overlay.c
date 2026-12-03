@@ -121,8 +121,11 @@ void overlay_present(Overlay *overlay, const RECT *dirty)
     if (!overlay->canvas.dc) {
         return;
     }
-    POINT position = {overlay->bounds.left + overlay->canvas.originX,
-                      overlay->bounds.top + overlay->canvas.originY};
+    POINT position = {overlay->bounds.left, overlay->bounds.top};
+    if (!overlay->pannable) {
+        position.x += overlay->canvas.originX;
+        position.y += overlay->canvas.originY;
+    }
     SIZE size = {overlay->canvas.width, overlay->canvas.height};
     POINT source = {0, 0};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, overlay->opacity, AC_SRC_ALPHA};
@@ -134,7 +137,12 @@ void overlay_present(Overlay *overlay, const RECT *dirty)
     info.pptSrc = &source;
     info.pblend = &blend;
     info.dwFlags = ULW_ALPHA;
-    info.prcDirty = dirty;
+    RECT local;
+    if (dirty) {
+        local = *dirty;
+        OffsetRect(&local, -overlay->canvas.originX, -overlay->canvas.originY);
+        info.prcDirty = &local;
+    }
     UpdateLayeredWindowIndirect(overlay->window, &info);
 }
 

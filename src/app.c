@@ -18,6 +18,7 @@
 #include "text.h"
 #include "tray.h"
 #include "ui.h"
+#include "viewport.h"
 
 #define WM_APP_TRAY (WM_APP + 1)
 #define WM_APP_ACTIVATE (WM_APP + 2)
@@ -26,6 +27,9 @@
 #define TIMER_FADE_STEP 3
 #define TIMER_TRAY_RETRY 4
 #define TIMER_RESUME_HOTKEYS 5
+#define TIMER_HOLD_READY 6
+#define PAN_HOLD_MS 500
+#define PAN_DRAG_SLOP_PX 4
 #define SEND_KEY_RESUME_MS 400
 #define TRAY_RETRY_FIRST_MS 2000
 #define TRAY_RETRY_LIMIT_MS 30000
@@ -88,6 +92,14 @@ typedef struct App {
     Tool previousTool;
     uint32_t fadeStartMs;
     bool pointerDown;
+    Viewport view;
+    bool panning;
+    bool emptyPress;
+    bool holdReady;
+    uint32_t pressMs;
+    POINT pressStart;
+    bool panWithMiddle;
+    POINT panLast;
     UINT taskbarCreatedMessage;
     Notice pending[PENDING_NOTICE_LIMIT];
     int pendingCount;
@@ -354,6 +366,7 @@ static unsigned sections_for_state(void)
         type = ELEMENT_DIAMOND;
         break;
     case TOOL_LINE:
+    case TOOL_ARROW:
         type = ELEMENT_LINE;
         break;
     case TOOL_PEN:
@@ -460,24 +473,34 @@ static void app_sync_ui(void)
 }
 
 /**
- * @brief Union of scene element bounds and transient drawing bounds.
- * @return Dirty region in monitor coordinates, empty when nothing is visible.
+ * @brief Union of the bounds of every element of a scene.
+ * @param scene Scene to measure.
+ * @return Dirty region in drawing coordinates, empty when the scene has no elements.
  */
-static Dirty annotation_extent(void)
+static Dirty scene_extent(const Scene *scene)
 {
-    const Scene *scene = active_scene();
     Dirty extent;
     dirty_reset(&extent);
     for (int i = 0; i < scene->count; i++) {
         dirty_add(&extent, element_bounds(&scene->items[i]));
     }
+    return extent;
+}
+
+/**
+ * @brief Union of scene element bounds and transient drawing bounds.
+ * @return Dirty region in monitor coordinates, empty when nothing is visible.
+ */
+static Dirty annotation_extent(void)
+{
+    Dirty extent = scene_extent(active_scene());
     controller_add_transient_bounds(&app.controller, &extent);
     return extent;
 }
 
 /**
- * @brief Surface rectangle the overlay needs: the whole monitor while drawing or on the whiteboard, the
- * annotation extent otherwise.
+ * @brief Surface rectangle the overlay needs: the part of the board in view on the whiteboard, the whole
+ * monitor while drawing, the annotation extent otherwise.
  *
  * Drawing keeps a fixed full-monitor surface: growing it during a stroke moved and reallocated the
  * layered window and made pen strokes visibly stutter.
@@ -488,7 +511,10 @@ static RECT wanted_surface(void)
     const Monitor *monitor = &app.monitors[draw_monitor()];
     RECT full = {0, 0, monitor->bounds.right - monitor->bounds.left,
                  monitor->bounds.bottom - monitor->bounds.top};
-    if (app.whiteboard || app.drawing) {
+    if (app.whiteboard) {
+        return viewport_area(&app.view, full.right, full.bottom);
+    }
+    if (app.drawing) {
         return full;
     }
     Dirty extent = annotation_extent();
@@ -603,6 +629,7 @@ static void app_apply_state(void)
             restore_focus();
         }
         overlay_set_bounds(&app.overlay, app.monitors[draw_monitor()].bounds);
+        app.overlay.pannable = app.whiteboard;
         if (!overlay_set_input_window(&app.overlay, two_window_mode(), app.instance) ||
             !overlay_set_surface(&app.overlay, wanted_surface())) {
             LOG("overlay input window or surface could not be set up (error %lu)", GetLastError());
@@ -825,22 +852,25 @@ static bool render_export(Canvas *export, RECT *local, bool *opaque)
     const Monitor *monitor = &app.monitors[draw_monitor()];
     int width = monitor->bounds.right - monitor->bounds.left;
     int height = monitor->bounds.bottom - monitor->bounds.top;
-    if (app.config.exportFullScreen) {
-        region.right = width;
-        region.bottom = height;
-    } else {
-        Dirty extent;
-        dirty_reset(&extent);
-        for (int i = 0; i < scene->count; i++) {
-            dirty_add(&extent, element_bounds(&scene->items[i]));
-        }
-        if (extent.empty) {
+    Dirty extent = scene_extent(scene);
+    if (app.whiteboard) {
+        RECT shown = viewport_area(&app.view, width, height);
+        if (!viewport_export_region(extent.empty ? NULL : &extent.rect, shown, &region)) {
+            notify(L"Export", L"The board is too large to export. Erase or move the far-away drawings.");
             return false;
         }
-        region = extent.rect;
+    } else {
+        if (app.config.exportFullScreen) {
+            region.right = width;
+            region.bottom = height;
+        } else if (extent.empty) {
+            return false;
+        } else {
+            region = extent.rect;
+        }
+        RECT bounds = {0, 0, width, height};
+        IntersectRect(&region, &region, &bounds);
     }
-    RECT bounds = {0, 0, width, height};
-    IntersectRect(&region, &region, &bounds);
     int exportWidth = region.right - region.left;
     int exportHeight = region.bottom - region.top;
     if (exportWidth <= 0 || exportHeight <= 0 || !canvas_create(export, exportWidth, exportHeight)) {
@@ -1034,9 +1064,12 @@ static void perform_action(Action action)
     case ACTION_TOOL_TEXT:
     case ACTION_TOOL_ERASER:
     case ACTION_TOOL_DIAMOND:
-    case ACTION_TOOL_HIGHLIGHTER: {
-        static const Tool MAP[] = {TOOL_SELECT, TOOL_RECTANGLE, TOOL_ELLIPSE, TOOL_LINE,    TOOL_PEN,
-                                   TOOL_LASER,  TOOL_TEXT,      TOOL_ERASER,  TOOL_DIAMOND, TOOL_HIGHLIGHTER};
+    case ACTION_TOOL_HIGHLIGHTER:
+    case ACTION_TOOL_ARROW:
+    case ACTION_TOOL_HAND: {
+        static const Tool MAP[] = {TOOL_SELECT,  TOOL_RECTANGLE,   TOOL_ELLIPSE, TOOL_LINE,
+                                   TOOL_PEN,     TOOL_LASER,       TOOL_TEXT,    TOOL_ERASER,
+                                   TOOL_DIAMOND, TOOL_HIGHLIGHTER, TOOL_ARROW,   TOOL_HAND};
         select_tool(MAP[action - ACTION_TOOL_SELECT]);
         break;
     }
@@ -1555,17 +1588,121 @@ static void on_ui_event(void *user, const UiEvent *event)
  * @brief Builds a pointer sample from screen coordinates.
  * @param screen Pointer position in screen coordinates.
  * @param pressure Pressure 0..1 or negative when unknown.
- * @return Sample relative to the overlay surface.
+ * @return Sample in drawing coordinates: monitor-relative, or board coordinates on the whiteboard.
  */
 static PointerSample make_sample(POINT screen, float pressure)
 {
     PointerSample sample;
-    sample.position.x = (float)(screen.x - app.overlay.bounds.left);
-    sample.position.y = (float)(screen.y - app.overlay.bounds.top);
+    int shiftX = app.overlay.pannable ? app.overlay.canvas.originX : 0;
+    int shiftY = app.overlay.pannable ? app.overlay.canvas.originY : 0;
+    sample.position.x = (float)(screen.x - app.overlay.bounds.left + shiftX);
+    sample.position.y = (float)(screen.y - app.overlay.bounds.top + shiftY);
     sample.pressure = pressure;
     sample.timeMs = now_ms();
     sample.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     return sample;
+}
+
+/**
+ * @brief Tells whether a left press pans the board: the hand tool, or the space bar held, on the whiteboard.
+ * @return true when the press must not draw.
+ */
+static bool pan_wanted(void)
+{
+    return app.whiteboard && !app.controller.editingText &&
+           (app.controller.tool == TOOL_HAND || (GetKeyState(VK_SPACE) & 0x8000) != 0);
+}
+
+/**
+ * @brief Begins dragging the board.
+ * @param screen Pointer position in screen coordinates.
+ * @param middle true when the middle button drives the drag.
+ */
+static void start_pan(POINT screen, bool middle)
+{
+    LOG("pan start at %ld,%ld middle=%d view=%d,%d", screen.x, screen.y, middle, app.view.x, app.view.y);
+    app.panning = true;
+    app.panWithMiddle = middle;
+    app.panLast = screen;
+}
+
+/**
+ * @brief Forgets a pending hold on empty board.
+ */
+static void end_empty_press(void)
+{
+    if (app.emptyPress) {
+        KillTimer(app.messageWindow, TIMER_HOLD_READY);
+    }
+    app.emptyPress = false;
+    app.holdReady = false;
+}
+
+/**
+ * @brief Remembers a select-tool press on empty whiteboard; holding still for PAN_HOLD_MS lets the next
+ * drag move the board. The elapsed time is checked on the first move; the timer only changes the cursor.
+ * @param screen Press position in screen coordinates.
+ */
+static void note_empty_press(POINT screen)
+{
+    end_empty_press();
+    app.emptyPress = app.whiteboard && app.controller.tool == TOOL_SELECT && app.controller.selected < 0 &&
+                     app.controller.interaction == INTERACTION_NONE;
+    app.pressStart = screen;
+    app.pressMs = now_ms();
+    if (app.emptyPress && SetTimer(app.messageWindow, TIMER_HOLD_READY, PAN_HOLD_MS, NULL) == 0) {
+        LOG("hold timer failed, error %lu", GetLastError());
+    }
+    LOG("press tool=%d whiteboard=%d selected=%d interaction=%d -> emptyPress=%d", (int)app.controller.tool,
+        app.whiteboard, app.controller.selected, (int)app.controller.interaction, app.emptyPress);
+}
+
+/**
+ * @brief Decides what the first drag after a press on empty board does.
+ * @param screen Pointer position in screen coordinates.
+ * @return true when the board starts moving; a drag before the hold time is ignored for the whole press.
+ */
+static bool empty_drag_pans(POINT screen)
+{
+    if (abs(screen.x - app.pressStart.x) <= PAN_DRAG_SLOP_PX &&
+        abs(screen.y - app.pressStart.y) <= PAN_DRAG_SLOP_PX) {
+        return false;
+    }
+    uint32_t held = now_ms() - app.pressMs;
+    bool pans = held >= PAN_HOLD_MS;
+    LOG("drag after %u ms (need %d) -> %s", (unsigned)held, PAN_HOLD_MS, pans ? "pan" : "ignored");
+    end_empty_press();
+    return pans;
+}
+
+/**
+ * @brief Moves the board with the pointer and repaints the whole surface.
+ * @param screen Pointer position in screen coordinates.
+ */
+static void pan_to(POINT screen)
+{
+    viewport_drag(&app.view, screen.x - app.panLast.x, screen.y - app.panLast.y);
+    app.panLast = screen;
+    RECT surface = wanted_surface();
+    bool resized = overlay_set_surface(&app.overlay, surface);
+    LOG("pan to view=%d,%d surface=%ld,%ld ok=%d", app.view.x, app.view.y, surface.left, surface.top,
+        resized);
+    if (resized) {
+        render_everything();
+    }
+}
+
+/**
+ * @brief Shows the top-left corner of everything on the board, or the board origin when it is empty.
+ */
+static void show_board_content(void)
+{
+    Dirty extent = scene_extent(active_scene());
+    app.view.x = extent.empty ? 0 : extent.rect.left - VIEWPORT_EXPORT_MARGIN;
+    app.view.y = extent.empty ? 0 : extent.rect.top - VIEWPORT_EXPORT_MARGIN;
+    if (overlay_set_surface(&app.overlay, wanted_surface())) {
+        render_everything();
+    }
 }
 
 /**
@@ -1626,13 +1763,35 @@ static bool supersede_stale_pointer(bool isPress)
  */
 static void handle_pointer(int phase, POINT screen, float pressure, bool contact)
 {
+    if (phase == 0 && pan_wanted()) {
+        start_pan(screen, false);
+        app.pointerDown = true;
+        return;
+    }
+    if (app.panning && !app.panWithMiddle) {
+        if (phase == 1 && contact) {
+            pan_to(screen);
+        } else {
+            LOG("pan end view=%d,%d", app.view.x, app.view.y);
+            app.panning = false;
+            app.pointerDown = false;
+        }
+        return;
+    }
     PointerSample sample = make_sample(screen, pressure);
     if (phase == 0) {
         app.pointerDown = true;
         controller_pointer_down(&app.controller, &sample);
+        note_empty_press(screen);
     } else if (phase == 1) {
+        if (app.emptyPress && contact && empty_drag_pans(screen)) {
+            start_pan(app.pressStart, false);
+            pan_to(screen);
+            return;
+        }
         controller_pointer_move(&app.controller, &sample, contact && app.pointerDown);
     } else {
+        end_empty_press();
         if (app.pointerDown) {
             controller_pointer_up(&app.controller, &sample);
         }
@@ -1666,6 +1825,8 @@ static void handle_key(WPARAM key)
         app_sync_ui();
     } else if (key == VK_ESCAPE) {
         select_tool(TOOL_SELECT);
+    } else if (key == VK_HOME && app.whiteboard) {
+        show_board_content();
     } else if (key == 'Q') {
         perform_action(ACTION_TOGGLE_TOOL_LOCK);
     } else if (!control) {
@@ -1741,9 +1902,33 @@ static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wpar
         handle_pointer(0, screen, -1.0f, true);
         return 0;
     }
+    case WM_MBUTTONDOWN: {
+        if (!app.whiteboard || app.pointerDown || app.panning) {
+            return 0;
+        }
+        POINT screen = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
+        ClientToScreen(window, &screen);
+        SetCapture(window);
+        start_pan(screen, true);
+        return 0;
+    }
+    case WM_MBUTTONUP:
+        if (app.panning && app.panWithMiddle) {
+            app.panning = false;
+            ReleaseCapture();
+        }
+        return 0;
     case WM_MOUSEMOVE: {
         POINT screen = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
         ClientToScreen(window, &screen);
+        if (app.panning && app.panWithMiddle) {
+            if ((wparam & MK_MBUTTON) != 0) {
+                pan_to(screen);
+            } else {
+                app.panning = false;
+            }
+            return 0;
+        }
         handle_pointer(1, screen, -1.0f, (wparam & MK_LBUTTON) != 0);
         return 0;
     }
@@ -1755,6 +1940,9 @@ static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wpar
         return 0;
     }
     case WM_CAPTURECHANGED:
+        if (app.panning && app.panWithMiddle && (HWND)lparam != window) {
+            app.panning = false;
+        }
         if (app.pointerDown && (HWND)lparam != window) {
             handle_pointer(2, (POINT){0, 0}, -1.0f, false);
         }
@@ -1767,11 +1955,20 @@ static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wpar
             after_pointer_event();
         }
         return 0;
-    case WM_SETCURSOR:
-        SetCursor(LoadCursorW(NULL, app.controller.tool == TOOL_SELECT
-                                        ? IDC_ARROW
-                                        : (app.controller.tool == TOOL_TEXT ? IDC_IBEAM : IDC_CROSS)));
+    case WM_SETCURSOR: {
+        LPCWSTR cursor = IDC_CROSS;
+        if (app.controller.tool == TOOL_SELECT) {
+            cursor = IDC_ARROW;
+        } else if (app.controller.tool == TOOL_TEXT) {
+            cursor = IDC_IBEAM;
+        }
+        if (app.panning || app.holdReady ||
+            (app.whiteboard && (app.controller.tool == TOOL_HAND || (GetKeyState(VK_SPACE) & 0x8000) != 0))) {
+            cursor = IDC_SIZEALL;
+        }
+        SetCursor(LoadCursorW(NULL, cursor));
         return TRUE;
+    }
     case WM_MOUSEACTIVATE:
         return app.drawing ? MA_ACTIVATE : MA_NOACTIVATE;
     default:
@@ -2028,6 +2225,15 @@ static LRESULT CALLBACK message_procedure(HWND window, UINT message, WPARAM wpar
             app_flush();
             if (!animating) {
                 trim_working_set();
+            }
+            return 0;
+        }
+        if (wparam == TIMER_HOLD_READY) {
+            KillTimer(window, TIMER_HOLD_READY);
+            app.holdReady = app.emptyPress;
+            LOG("hold ready=%d", app.holdReady);
+            if (app.holdReady) {
+                SetCursor(LoadCursorW(NULL, IDC_SIZEALL));
             }
             return 0;
         }

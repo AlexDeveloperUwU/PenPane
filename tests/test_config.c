@@ -181,7 +181,7 @@ static void test_tool_order(void)
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
     assert(errors[0] != L'\0');
     config_defaults(&config);
-    assert(config.hiddenTools == (1u << TOOL_DIAMOND));
+    assert(config.hiddenTools == ((1u << TOOL_DIAMOND) | (1u << TOOL_ARROW) | (1u << TOOL_HAND)));
     Tool defaults[TOOL_COUNT];
     tool_order_default(defaults);
     assert(memcmp(config.toolOrder, defaults, sizeof defaults) == 0);
@@ -192,9 +192,10 @@ static void test_tool_order(void)
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
     assert(config.hiddenTools == ((1u << TOOL_LASER) | (1u << TOOL_TEXT)));
     write_text(path, "hidden_tools = select, rectangle, ellipse, arrow, line, pen, laser, text, eraser, "
-                     "diamond, highlighter\n");
+                     "diamond, highlighter, hand\n");
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
-    assert(config.hiddenTools == (1u << TOOL_DIAMOND) && errors[0] != L'\0');
+    assert(config.hiddenTools == ((1u << TOOL_DIAMOND) | (1u << TOOL_ARROW) | (1u << TOOL_HAND)) &&
+           errors[0] != L'\0');
     write_text(path, "hidden_tools =\n");
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
     assert(config.hiddenTools == 0);
@@ -208,29 +209,28 @@ static void test_tool_order(void)
     DeleteFileW(path);
 }
 
-/** @brief Configuration written before the arrow tool was merged into the line tool still loads. */
-static void test_retired_arrow_names(void)
+/** @brief The arrow and hand tools load from the configuration like any other tool. */
+static void test_arrow_and_hand_tools(void)
 {
     wchar_t path[MAX_PATH];
     wchar_t errors[256];
     Config config;
     Action action;
+    Tool tool;
     scratch_path(L"penpane_test_arrow.cfg", path, MAX_PATH);
-    write_text(path, "default_tool = arrow\n");
+    write_text(path, "default_tool = arrow\nhidden_tools = hand\n");
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
-    assert(config.defaultTool == TOOL_LINE && errors[0] == L'\0');
-    write_text(path,
-               "tool_order = select, pen, eraser, text, rectangle, ellipse, diamond, arrow, line, laser\n");
+    assert(config.defaultTool == TOOL_ARROW && config.hiddenTools == (1u << TOOL_HAND));
+    assert(errors[0] == L'\0');
+    write_text(path, "reset_bindings = true\nbind = F20 single tool_arrow\nbind = F21 single tool_hand\n");
     assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
-    assert(errors[0] == L'\0' && tool_order_valid(config.toolOrder));
-    assert(config.toolOrder[TOOL_COUNT - 2] == TOOL_LINE && config.toolOrder[TOOL_COUNT - 1] == TOOL_LASER);
-    write_text(path, "hidden_tools = arrow\n");
-    assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
-    assert(config.hiddenTools == 0 && errors[0] == L'\0');
-    write_text(path, "reset_bindings = true\nbind = F20 single tool_arrow\n");
-    assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
-    assert(errors[0] == L'\0' && config.bindingCount == 1);
-    assert(find_binding(&config, key(VK_F20, 0), GESTURE_SINGLE, &action) && action == ACTION_TOOL_LINE);
+    assert(errors[0] == L'\0' && config.bindingCount == 2);
+    assert(find_binding(&config, key(VK_F20, 0), GESTURE_SINGLE, &action) && action == ACTION_TOOL_ARROW);
+    assert(find_binding(&config, key(VK_F21, 0), GESTURE_SINGLE, &action) && action == ACTION_TOOL_HAND);
+    assert(ACTION_TOOL_ARROW - ACTION_TOOL_SELECT == TOOL_ARROW);
+    assert(ACTION_TOOL_HAND - ACTION_TOOL_SELECT == TOOL_HAND);
+    assert(tool_from_shortcut('A', &tool) && tool == TOOL_ARROW);
+    assert(tool_from_shortcut('G', &tool) && tool == TOOL_HAND);
     DeleteFileW(path);
 }
 
@@ -736,7 +736,7 @@ int main(void)
     test_round_trip();
     test_pinned_keys();
     test_tool_order();
-    test_retired_arrow_names();
+    test_arrow_and_hand_tools();
     test_custom_colors();
     test_save_replaces_file();
     test_missing_file();

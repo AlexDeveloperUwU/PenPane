@@ -62,3 +62,5 @@ One note per non-obvious decision, written from `_template.md`.
 | [0094](0094-hatch-fills-are-stripes-cut-from-the-fill-mask.md) | Hatch fills are stripes cut from the fill mask |
 | [0095](0095-line-and-arrow-are-one-tool.md) | Line and arrow are one tool |
 | [0096](0096-shape-labels-edit-in-place.md) | Shape labels are edited in place and opened by the controller |
+| [0097](0097-arrow-is-an-optional-tool-and-line-has-its-own-icon.md) | Arrow is an optional tool and the line has its own icon |
+| [0098](0098-whiteboard-is-infinite-and-pans-without-zoom.md) | The whiteboard is infinite and pans, without zoom |
