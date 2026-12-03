@@ -49,7 +49,7 @@ static bool needs_text_services(void)
 }
 
 /**
- * @brief Program entry point: configures text services and process DPI awareness, then runs the application.
+ * @brief Program entry point: configures text services, then runs the application.
  * @param instance Module instance of the executable.
  * @param previous Always NULL on current Windows versions, unused.
  * @param command Command line without the program name, unused.
@@ -64,6 +64,5 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     if (!needs_text_services()) {
         ImmDisableIME((DWORD)-1);
     }
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     return app_run(instance);
 }

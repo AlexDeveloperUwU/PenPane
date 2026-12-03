@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-03
+
+### Changed
+
+- The app embeds a manifest (per-monitor DPI, supported OS) instead of setting DPI awareness in code.
+- README: downloaded files are not code-signed and must be unblocked (`Unblock-File`) before double-clicking.
+
+### Fixed
+
+- The installer updates over a running PenPane: it ends the process by its install path and, when the executable is still locked, renames it aside before writing the new one.
+
 ## [0.9.1] - 2026-12-03
 
 ### Changed

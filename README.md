@@ -19,7 +19,7 @@ It is one executable of about 150 KB, written in C11 against the Win32 API. Ther
 
 ## Quick start
 
-1. From the Releases page of the repository, download either `PenPane-Setup-<version>.exe` (installer) or `PenPane.exe` (portable), plus its `.sha256` file, and check it: `(Get-FileHash <file>).Hash` must match the contents of the checksum file.
+1. From the Releases page of the repository, download either `PenPane-Setup-<version>.exe` (installer) or `PenPane.exe` (portable), plus its `.sha256` file, and check it: `(Get-FileHash <file>).Hash` must match the contents of the checksum file. The files are not code-signed, so Windows may silently refuse to start a downloaded one when you double-click it: run `Unblock-File <file>` in PowerShell (or open the file's Properties and tick Unblock) first. The installed copy is not affected.
 2. Run the installer (a short wizard; no administrator rights needed; it installs to `%LOCALAPPDATA%\Programs\PenPane` by default, adds a Start menu shortcut and an entry in Settings > Apps, and can add a desktop shortcut and start with Windows; `/S` installs silently and `/D=<folder>` picks the folder), or run the portable `PenPane.exe` from a folder you can write to, because it keeps `PenPane.ini` next to the executable. PenPane lives in the notification area and shows a small toolbar handle.
 3. Click the toolbar handle and then its drawing button to turn drawing on or off. Starting the program a second time does the same. Right-click the tray icon for modes, screens, remapping, copying as PNG, starting with Windows and quitting.
 4. `Ctrl+Alt+Shift+Esc` always quits. If another program owns that combination, PenPane falls back to `Ctrl+Alt+Shift+F12` and tells you.

@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <tlhelp32.h>
 #include <wchar.h>
 
 #include "version.h"
@@ -129,28 +130,52 @@ static bool link_path(REFKNOWNFOLDERID id, wchar_t *out, size_t size)
 }
 
 /**
- * @brief Asks a running PenPane to quit and ends it when it does not.
+ * @brief Ends every process whose executable is the given file.
+ *
+ * Finds copies the message window lookup misses, such as builds with another window class.
+ * @param program Full path of the installed PenPane.exe.
  */
-static void stop_running(void)
+static void end_processes_of(const wchar_t *program)
 {
-    HWND window = FindWindowW(MESSAGE_CLASS, NULL);
-    if (!window) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
         return;
     }
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    PostMessageW(window, WM_CLOSE, 0, 0);
-    for (int i = 0; i < 50 && IsWindow(window); i++) {
-        Sleep(100);
-    }
-    if (IsWindow(window) && process != 0) {
-        HANDLE handle = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, process);
-        if (handle) {
+    PROCESSENTRY32W entry = {.dwSize = sizeof entry};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        if (entry.th32ProcessID == GetCurrentProcessId()) {
+            continue;
+        }
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
+                                    FALSE, entry.th32ProcessID);
+        if (!handle) {
+            continue;
+        }
+        wchar_t path[MAX_PATH];
+        DWORD length = ARRAYSIZE(path);
+        if (QueryFullProcessImageNameW(handle, 0, path, &length) && _wcsicmp(path, program) == 0) {
             TerminateProcess(handle, 0);
             WaitForSingleObject(handle, 3000);
-            CloseHandle(handle);
+        }
+        CloseHandle(handle);
+    }
+    CloseHandle(snapshot);
+}
+
+/**
+ * @brief Asks a running PenPane to quit, then ends any copy of the installed executable that remains.
+ * @param program Full path of the installed PenPane.exe.
+ */
+static void stop_running(const wchar_t *program)
+{
+    HWND window = FindWindowW(MESSAGE_CLASS, NULL);
+    if (window) {
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        for (int i = 0; i < 50 && IsWindow(window); i++) {
+            Sleep(100);
         }
     }
+    end_processes_of(program);
 }
 
 /**
@@ -182,6 +207,14 @@ static bool write_payload(const wchar_t *target)
             return true;
         }
         Sleep(100);
+    }
+    wchar_t old[MAX_PATH];
+    if (ok && _snwprintf(old, ARRAYSIZE(old), L"%ls.old", target) > 0 &&
+        MoveFileExW(target, old, MOVEFILE_REPLACE_EXISTING)) {
+        if (MoveFileExW(temporary, target, 0)) {
+            return true;
+        }
+        MoveFileExW(old, target, MOVEFILE_REPLACE_EXISTING);
     }
     DeleteFileW(temporary);
     return false;
@@ -304,7 +337,7 @@ static const wchar_t *perform_install(const wchar_t *folder, int desktop, int au
         return L"The install folder path is too long.";
     }
     step(5, L"Closing PenPane if it is running...");
-    stop_running();
+    stop_running(program);
     step(20, L"Creating the install folder...");
     if (SHCreateDirectoryExW(NULL, folder, NULL) != ERROR_SUCCESS &&
         GetFileAttributesW(folder) == INVALID_FILE_ATTRIBUTES) {
@@ -375,9 +408,13 @@ static int uninstall(void)
     if (say(L"Remove PenPane and its settings from this computer?", MB_YESNO | MB_ICONQUESTION) != IDYES) {
         return 2;
     }
-    stop_running();
-    static const wchar_t *const FILES[] = {L"PenPane.exe", L"PenPane.exe.new", L"PenPane.ini",
-                                           L"PenPane.log", L"PenPane.log.1",   L"ink.ini"};
+    wchar_t program[MAX_PATH];
+    if (join(program, ARRAYSIZE(program), folder, L"PenPane.exe")) {
+        stop_running(program);
+    }
+    static const wchar_t *const FILES[] = {L"PenPane.exe", L"PenPane.exe.new", L"PenPane.exe.old",
+                                           L"PenPane.ini", L"PenPane.log",     L"PenPane.log.1",
+                                           L"ink.ini"};
     for (size_t i = 0; i < ARRAYSIZE(FILES); i++) {
         wchar_t path[MAX_PATH];
         if (join(path, ARRAYSIZE(path), folder, FILES[i])) {
