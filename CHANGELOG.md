@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-09
+
+### Added
+
+- Vertical menus: the toolbar and the history panel can stack their buttons in a column instead of a row. Switch it on in Settings > General or with `ui_vertical = true`.
+
 ## [0.9.2] - 2026-12-03
 
 ### Changed

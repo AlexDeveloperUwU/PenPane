@@ -41,6 +41,7 @@ typedef struct UiSettings {
     bool autoHide;
     int autoHideMs;
     bool excludeFromCapture;
+    bool vertical;
     bool pinned[PANEL_ISLAND_COUNT];
 } UiSettings;
 

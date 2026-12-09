@@ -64,6 +64,7 @@ typedef struct UiModel {
     bool drawingsHidden;
     bool autoHide;
     bool excludeCapture;
+    bool vertical;
     unsigned dialogs;
     bool pastel;
     bool debugLog;
@@ -119,7 +120,8 @@ typedef enum UiEventKind {
     UI_EVENT_SET_FONT_SIZE,
     UI_EVENT_SET_CORNERS,
     UI_EVENT_SET_FILL_STYLE,
-    UI_EVENT_SET_TEXT_ALIGN
+    UI_EVENT_SET_TEXT_ALIGN,
+    UI_EVENT_SET_VERTICAL
 } UiEventKind;
 
 /**
@@ -142,6 +144,7 @@ typedef enum UiEventKind {
  *  - UI_EVENT_TOOL_VISIBLE: tool is shown (index 1) or hidden (index 0) in the toolbar.
  *  - UI_EVENT_SET_AUTO_HIDE / SET_EXCLUDE_CAPTURE: index is 0 or 1.
  *  - UI_EVENT_CLOSE_DIALOG: the dialog island in panel was dismissed.
+ *  - UI_EVENT_SET_VERTICAL: index is 1 to stack the toolbar and history buttons vertically, 0 for a row.
  *  - UI_EVENT_SET_STROKE_COLOR: color is the chosen stroke color (pastel or custom swatch).
  *  - UI_EVENT_SET_PASTEL / SET_DEBUG_LOG / SET_EXPORT_BACKGROUND / SET_EXPORT_FULL_SCREEN: index is 0 or 1.
  *  - UI_EVENT_OPEN_PICKER: the color picker button was pressed.

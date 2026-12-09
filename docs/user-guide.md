@@ -84,7 +84,7 @@ Full list of triggers and actions: [configuration.md](configuration.md).
 
 Open the gear. Tabs:
 
-- **General:** auto-hide, hide the panels from screen capture, pastel colors, export options, debug log, reset buttons.
+- **General:** auto-hide, hide the panels from screen capture, vertical menus (toolbar and history as columns), pastel colors, export options, debug log, reset buttons.
 - **Toolbar:** move each tool up or down and switch tools on or off. To get a dedicated **Arrow** button, switch Arrow on here. The Line tool stays a plain line.
 - **Shortcuts** and **Pen keys:** see section 7.
 

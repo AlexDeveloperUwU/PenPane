@@ -606,10 +606,12 @@ static void island_set_hover(Island *island, int hover)
  * @brief Keeps the toolbar centered on the same point when tools are shown or hidden and its width changes.
  * @param island Toolbar island that is open; its new width is already stored in island->layout.
  * @param previousWidth Width of the toolbar before the change.
+ * @param previousHeight Height of the toolbar before the change.
  */
-static void island_keep_center(Island *island, int previousWidth)
+static void island_keep_center(Island *island, int previousWidth, int previousHeight)
 {
     island->x += (previousWidth - island->layout.width) / 2;
+    island->y += (previousHeight - island->layout.height) / 2;
     if (island->ui->settings.placement[island->id].set) {
         emit_moved(island);
     }
@@ -623,6 +625,7 @@ static void island_update(Island *island)
 {
     float previousScale = island->scale;
     int previousWidth = island->layout.width;
+    int previousHeight = island->layout.height;
     island_read_scale(island);
     UiLayout next;
     island_build_layout(island, &next);
@@ -639,7 +642,7 @@ static void island_update(Island *island)
             if (UI_PANEL_IS_DIALOG(island->id) && sizeChanged) {
                 island_center_dialog(island);
             } else if (island->id == PANEL_TOOLBAR && !island->collapsed && previousScale == island->scale) {
-                island_keep_center(island, previousWidth);
+                island_keep_center(island, previousWidth, previousHeight);
             }
             island_apply_geometry(island);
         }
@@ -1310,7 +1313,10 @@ void ui_place_defaults(Ui *ui, RECT workArea, bool forceAll)
         } else {
             int edge = ui_px(island->scale, DEFAULT_EDGE_MARGIN);
             int side = ui_px(island->scale, DEFAULT_SIDE_MARGIN);
-            if (i == PANEL_TOOLBAR) {
+            if (i == PANEL_TOOLBAR && ui->model.vertical) {
+                island->x = workArea.right - side - island->layout.width;
+                island->y = workArea.top + (workArea.bottom - workArea.top - island->layout.height) / 2;
+            } else if (i == PANEL_TOOLBAR) {
                 island->x = workArea.left + (workArea.right - workArea.left - island->layout.width) / 2;
                 island->y = workArea.top + edge;
             } else if (i == PANEL_PROPERTIES) {

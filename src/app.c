@@ -447,6 +447,7 @@ static void app_sync_ui(void)
     model.drawingsHidden = app.drawingsHidden;
     model.autoHide = app.config.ui.autoHide;
     model.excludeCapture = app.config.ui.excludeFromCapture;
+    model.vertical = app.config.ui.vertical;
     model.dialogs = app.dialogs;
     model.pastel = app.config.palettePastel;
     model.debugLog = app.config.debugLog;
@@ -1501,6 +1502,11 @@ static void on_ui_event(void *user, const UiEvent *event)
         break;
     case UI_EVENT_SET_PASTEL:
         app.config.palettePastel = event->index != 0;
+        save_config();
+        app_sync_ui();
+        break;
+    case UI_EVENT_SET_VERTICAL:
+        app.config.ui.vertical = event->index != 0;
         save_config();
         app_sync_ui();
         break;

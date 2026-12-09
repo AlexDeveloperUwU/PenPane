@@ -12,6 +12,7 @@
 typedef enum Icon {
     ICON_NONE,
     ICON_GRIP,
+    ICON_GRIP_H,
     ICON_LOCK_CLOSED,
     ICON_LOCK_OPEN,
     ICON_SELECT,

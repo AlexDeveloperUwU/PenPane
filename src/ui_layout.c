@@ -76,18 +76,76 @@ static UiItem *item_add(UiLayout *layout, ItemKind kind, int x, int y, int width
 }
 
 /**
+ * @brief Cursor that places the elements of a toolbar style island along one axis.
+ *
+ * pos is the next free coordinate along the axis (x in a row, y in a column); cross is the fixed coordinate
+ * on the other axis.
+ */
+typedef struct Flow {
+    bool vertical;
+    int cross;
+    int pos;
+} Flow;
+
+/**
+ * @brief Returns the x coordinate of the cursor.
+ * @param flow Cursor.
+ * @return Left edge of the next element.
+ */
+static int flow_x(const Flow *flow)
+{
+    return flow->vertical ? flow->cross : flow->pos;
+}
+
+/**
+ * @brief Returns the y coordinate of the cursor.
+ * @param flow Cursor.
+ * @return Top edge of the next element.
+ */
+static int flow_y(const Flow *flow)
+{
+    return flow->vertical ? flow->pos : flow->cross;
+}
+
+/**
+ * @brief Adds an icon button at the cursor without moving it.
+ * @param layout Layout to extend.
+ * @param flow Cursor.
+ * @param size Edge length.
+ * @return The new button.
+ */
+static UiItem *flow_button(UiLayout *layout, const Flow *flow, int size)
+{
+    return item_add(layout, ITEM_BUTTON, flow_x(flow), flow_y(flow), size, size);
+}
+
+/**
+ * @brief Sets the size of a toolbar style island once every element is placed.
+ * @param layout Layout to finish.
+ * @param flow Cursor positioned just after the last element, without a trailing gap.
+ * @param button Button edge length.
+ * @param pad Island padding.
+ */
+static void flow_finish(UiLayout *layout, const Flow *flow, int button, int pad)
+{
+    int along = flow->pos + pad;
+    int across = button + 2 * pad;
+    layout->width = flow->vertical ? across : along;
+    layout->height = flow->vertical ? along : across;
+}
+
+/**
  * @brief Adds a toolbar style icon button that emits an action event.
  * @param layout Layout to extend.
- * @param x Left edge.
- * @param y Top edge.
+ * @param flow Cursor where the button goes.
  * @param size Edge length.
  * @param icon Icon to show.
  * @param action Action emitted on click.
  * @return The new button.
  */
-static UiItem *button_action(UiLayout *layout, int x, int y, int size, Icon icon, Action action)
+static UiItem *button_action(UiLayout *layout, const Flow *flow, int size, Icon icon, Action action)
 {
-    UiItem *item = item_add(layout, ITEM_BUTTON, x, y, size, size);
+    UiItem *item = flow_button(layout, flow, size);
     item->icon = icon;
     item->event.kind = UI_EVENT_ACTION;
     item->event.action = action;
@@ -95,21 +153,40 @@ static UiItem *button_action(UiLayout *layout, int x, int y, int size, Icon icon
 }
 
 /**
- * @brief Adds a vertical divider and returns the x position after it.
+ * @brief Adds a divider that separates two groups of buttons and moves the cursor past it.
  * @param layout Layout to extend.
  * @param scale Scale factor.
- * @param x Left edge before the divider.
- * @param y Top of the row the divider sits in.
- * @param rowHeight Height of the row.
- * @return x position where the next element starts.
+ * @param flow Cursor before the divider.
+ * @param button Button edge length, the size of the row or column the divider sits in.
  */
-static int divider_add(UiLayout *layout, float scale, int x, int y, int rowHeight)
+static void divider_add(UiLayout *layout, float scale, Flow *flow, int button)
 {
-    int width = ui_px(scale, 1) > 0 ? ui_px(scale, 1) : 1;
-    int height = ui_px(scale, DIVIDER_HEIGHT);
-    int left = x + ui_px(scale, DIVIDER_SIDE);
-    item_add(layout, ITEM_DIVIDER, left, y + (rowHeight - height) / 2, width, height);
-    return left + width + ui_px(scale, DIVIDER_SIDE) + ui_px(scale, BUTTON_GAP);
+    int thickness = ui_px(scale, 1) > 0 ? ui_px(scale, 1) : 1;
+    int length = ui_px(scale, DIVIDER_HEIGHT);
+    int start = flow->pos + ui_px(scale, DIVIDER_SIDE);
+    int offset = flow->cross + (button - length) / 2;
+    if (flow->vertical) {
+        item_add(layout, ITEM_DIVIDER, offset, start, length, thickness);
+    } else {
+        item_add(layout, ITEM_DIVIDER, start, offset, thickness, length);
+    }
+    flow->pos = start + thickness + ui_px(scale, DIVIDER_SIDE) + ui_px(scale, BUTTON_GAP);
+}
+
+/**
+ * @brief Adds the drag grip and moves the cursor past it.
+ * @param layout Layout to extend.
+ * @param scale Scale factor.
+ * @param flow Cursor where the grip goes.
+ */
+static void grip_add(UiLayout *layout, float scale, Flow *flow)
+{
+    int button = ui_px(scale, BUTTON_SIZE);
+    int length = ui_px(scale, GRIP_WIDTH);
+    UiItem *grip = flow->vertical ? item_add(layout, ITEM_GRIP, flow_x(flow), flow_y(flow), button, length)
+                                  : item_add(layout, ITEM_GRIP, flow_x(flow), flow_y(flow), length, button);
+    grip->icon = flow->vertical ? ICON_GRIP_H : ICON_GRIP;
+    flow->pos += length + ui_px(scale, BUTTON_GAP);
 }
 
 /**
@@ -118,23 +195,19 @@ static int divider_add(UiLayout *layout, float scale, int x, int y, int rowHeigh
  * @param panel Island being built; reported by the pin event.
  * @param pinned true when the island is pinned open.
  * @param scale Scale factor.
- * @param x Left edge of the grip.
- * @param y Top of the row.
- * @return x position after the pin button including the gap.
+ * @param flow Cursor at the start of the header; left after the pin button and its gap.
  */
-static int header_add(UiLayout *layout, PanelId panel, bool pinned, float scale, int x, int y)
+static void header_add(UiLayout *layout, PanelId panel, bool pinned, float scale, Flow *flow)
 {
     int button = ui_px(scale, BUTTON_SIZE);
-    int gap = ui_px(scale, BUTTON_GAP);
-    item_add(layout, ITEM_GRIP, x, y, ui_px(scale, GRIP_WIDTH), button)->icon = ICON_GRIP;
-    x += ui_px(scale, GRIP_WIDTH) + gap;
-    UiItem *pin = item_add(layout, ITEM_BUTTON, x, y, button, button);
+    grip_add(layout, scale, flow);
+    UiItem *pin = flow_button(layout, flow, button);
     pin->icon = pinned ? ICON_PIN : ICON_PIN_OFF;
     pin->selected = pinned;
     pin->event.kind = UI_EVENT_PANEL_PINNED;
     pin->event.panel = panel;
     pin->event.index = pinned ? 0 : 1;
-    return x + button + gap;
+    flow->pos += button + ui_px(scale, BUTTON_GAP);
 }
 
 /**
@@ -149,25 +222,25 @@ static void build_toolbar(UiLayout *layout, const UiModel *model, bool pinned, f
     int pad = ui_px(scale, ISLAND_PADDING);
     int button = ui_px(scale, BUTTON_SIZE);
     int gap = ui_px(scale, BUTTON_GAP);
-    int y = pad;
-    int x = header_add(layout, PANEL_TOOLBAR, pinned, scale, pad, y);
+    Flow flow = {model->vertical, pad, pad};
+    header_add(layout, PANEL_TOOLBAR, pinned, scale, &flow);
 
-    x = divider_add(layout, scale, x, y, button);
+    divider_add(layout, scale, &flow, button);
 
-    UiItem *drawing = button_action(layout, x, y, button, model->drawing ? ICON_DRAWING_ON : ICON_DRAWING_OFF,
-                                    ACTION_TOGGLE_OVERLAY);
+    UiItem *drawing = button_action(
+        layout, &flow, button, model->drawing ? ICON_DRAWING_ON : ICON_DRAWING_OFF, ACTION_TOGGLE_OVERLAY);
     drawing->selected = model->drawing;
-    x += button + gap;
+    flow.pos += button + gap;
 
-    x = divider_add(layout, scale, x, y, button);
+    divider_add(layout, scale, &flow, button);
 
-    UiItem *lock = button_action(layout, x, y, button, model->toolLocked ? ICON_LOCK_CLOSED : ICON_LOCK_OPEN,
+    UiItem *lock = button_action(layout, &flow, button, model->toolLocked ? ICON_LOCK_CLOSED : ICON_LOCK_OPEN,
                                  ACTION_TOGGLE_TOOL_LOCK);
     lock->selected = model->toolLocked;
     lock->hint = L'Q';
-    x += button + gap;
+    flow.pos += button + gap;
 
-    x = divider_add(layout, scale, x, y, button);
+    divider_add(layout, scale, &flow, button);
 
     Tool order[TOOL_COUNT];
     if (tool_order_valid(model->toolOrder)) {
@@ -181,25 +254,24 @@ static void build_toolbar(UiLayout *layout, const UiModel *model, bool pinned, f
         if ((model->hiddenTools & (1u << tool)) != 0) {
             continue;
         }
-        UiItem *item = item_add(layout, ITEM_BUTTON, x, y, button, button);
+        UiItem *item = flow_button(layout, &flow, button);
         item->icon = icon_for_tool(tool);
         item->hint = slot < 9 ? (wchar_t)(L'1' + slot) : (slot == 9 ? L'0' : 0);
         slot++;
         item->selected = model->tool == tool;
         item->event.kind = UI_EVENT_SELECT_TOOL;
         item->event.tool = tool;
-        x += button + gap;
+        flow.pos += button + gap;
     }
 
-    x = divider_add(layout, scale, x, y, button);
+    divider_add(layout, scale, &flow, button);
 
-    button_action(layout, x, y, button, ICON_SETTINGS, ACTION_OPEN_SETTINGS);
-    x += button + gap;
-    button_action(layout, x, y, button, ICON_EXIT, ACTION_EMERGENCY_EXIT);
-    x += button;
+    button_action(layout, &flow, button, ICON_SETTINGS, ACTION_OPEN_SETTINGS);
+    flow.pos += button + gap;
+    button_action(layout, &flow, button, ICON_EXIT, ACTION_EMERGENCY_EXIT);
+    flow.pos += button;
 
-    layout->width = x + pad;
-    layout->height = button + 2 * pad;
+    flow_finish(layout, &flow, button, pad);
 }
 
 /**
@@ -214,47 +286,45 @@ static void build_history(UiLayout *layout, const UiModel *model, bool pinned, f
     int pad = ui_px(scale, ISLAND_PADDING);
     int button = ui_px(scale, BUTTON_SIZE);
     int gap = ui_px(scale, BUTTON_GAP);
-    int y = pad;
+    Flow flow = {model->vertical, pad, pad};
     if (model->drawingsHidden && !model->whiteboard) {
-        item_add(layout, ITEM_GRIP, pad, y, ui_px(scale, GRIP_WIDTH), button)->icon = ICON_GRIP;
-        int eyeX = pad + ui_px(scale, GRIP_WIDTH) + gap;
-        UiItem *eye = button_action(layout, eyeX, y, button, ICON_EYE_OFF, ACTION_TOGGLE_DRAWINGS);
+        grip_add(layout, scale, &flow);
+        UiItem *eye = button_action(layout, &flow, button, ICON_EYE_OFF, ACTION_TOGGLE_DRAWINGS);
         eye->selected = true;
-        layout->width = eyeX + button + pad;
-        layout->height = button + 2 * pad;
+        flow.pos += button;
+        flow_finish(layout, &flow, button, pad);
         return;
     }
-    int x = header_add(layout, PANEL_HISTORY, pinned, scale, pad, y);
+    header_add(layout, PANEL_HISTORY, pinned, scale, &flow);
 
-    x = divider_add(layout, scale, x, y, button);
-    button_action(layout, x, y, button, ICON_UNDO, ACTION_UNDO)->enabled = model->canUndo;
-    x += button + gap;
-    button_action(layout, x, y, button, ICON_REDO, ACTION_REDO)->enabled = model->canRedo;
-    x += button + gap;
+    divider_add(layout, scale, &flow, button);
+    button_action(layout, &flow, button, ICON_UNDO, ACTION_UNDO)->enabled = model->canUndo;
+    flow.pos += button + gap;
+    button_action(layout, &flow, button, ICON_REDO, ACTION_REDO)->enabled = model->canRedo;
+    flow.pos += button + gap;
 
-    x = divider_add(layout, scale, x, y, button);
-    button_action(layout, x, y, button, ICON_COPY, ACTION_COPY_PNG);
-    x += button + gap;
-    button_action(layout, x, y, button, ICON_SAVE, ACTION_SAVE_PNG);
-    x += button + gap;
+    divider_add(layout, scale, &flow, button);
+    button_action(layout, &flow, button, ICON_COPY, ACTION_COPY_PNG);
+    flow.pos += button + gap;
+    button_action(layout, &flow, button, ICON_SAVE, ACTION_SAVE_PNG);
+    flow.pos += button + gap;
 
-    x = divider_add(layout, scale, x, y, button);
+    divider_add(layout, scale, &flow, button);
     UiItem *mode =
-        button_action(layout, x, y, button, model->whiteboard ? ICON_MODE_WHITEBOARD : ICON_MODE_DESKTOP,
+        button_action(layout, &flow, button, model->whiteboard ? ICON_MODE_WHITEBOARD : ICON_MODE_DESKTOP,
                       ACTION_TOGGLE_MODE);
     mode->selected = model->whiteboard;
-    x += button + gap;
+    flow.pos += button + gap;
     if (!model->whiteboard) {
-        UiItem *hide = button_action(layout, x, y, button, model->drawingsHidden ? ICON_EYE_OFF : ICON_EYE,
+        UiItem *hide = button_action(layout, &flow, button, model->drawingsHidden ? ICON_EYE_OFF : ICON_EYE,
                                      ACTION_TOGGLE_DRAWINGS);
         hide->selected = model->drawingsHidden;
-        x += button + gap;
+        flow.pos += button + gap;
     }
-    button_action(layout, x, y, button, ICON_TRASH, ACTION_ASK_CLEAR);
-    x += button;
+    button_action(layout, &flow, button, ICON_TRASH, ACTION_ASK_CLEAR);
+    flow.pos += button;
 
-    layout->width = x + pad;
-    layout->height = button + 2 * pad;
+    flow_finish(layout, &flow, button, pad);
 }
 
 /**
@@ -429,15 +499,19 @@ static int settings_general(UiLayout *layout, const UiModel *model, const Settin
     int switchHeight = m->switchHeight;
     int switchX = m->switchX;
     {
-        static const wchar_t *const GENERAL_LABELS[6] = {
-            L"Auto-hide panels",  L"Hide panels from screenshots", L"Pastel color row",
-            L"Write a debug log", L"Add desktop to exports",       L"Export the full screen"};
-        const bool generalValues[6] = {model->autoHide, model->excludeCapture,   model->pastel,
-                                       model->debugLog, model->exportBackground, model->exportFullScreen};
-        const UiEventKind generalKinds[6] = {
-            UI_EVENT_SET_AUTO_HIDE, UI_EVENT_SET_EXCLUDE_CAPTURE,   UI_EVENT_SET_PASTEL,
-            UI_EVENT_SET_DEBUG_LOG, UI_EVENT_SET_EXPORT_BACKGROUND, UI_EVENT_SET_EXPORT_FULL_SCREEN};
-        for (int i = 0; i < 6; i++) {
+        static const wchar_t *const GENERAL_LABELS[7] = {
+            L"Auto-hide panels",      L"Hide panels from screenshots",
+            L"Vertical menus",        L"Pastel color row",
+            L"Write a debug log",     L"Add desktop to exports",
+            L"Export the full screen"};
+        const bool generalValues[7] = {model->autoHide,        model->excludeCapture, model->vertical,
+                                       model->pastel,          model->debugLog,       model->exportBackground,
+                                       model->exportFullScreen};
+        const UiEventKind generalKinds[7] = {UI_EVENT_SET_AUTO_HIDE,         UI_EVENT_SET_EXCLUDE_CAPTURE,
+                                             UI_EVENT_SET_VERTICAL,          UI_EVENT_SET_PASTEL,
+                                             UI_EVENT_SET_DEBUG_LOG,         UI_EVENT_SET_EXPORT_BACKGROUND,
+                                             UI_EVENT_SET_EXPORT_FULL_SCREEN};
+        for (int i = 0; i < 7; i++) {
             label_add(layout, pad, y, switchX - gap - pad, row, GENERAL_LABELS[i], SETTINGS_LABEL_FONT,
                       COLOR_ICON);
             UiItem *toggle = item_add(layout, ITEM_SWITCH, switchX, y + (row - switchHeight) / 2, switchWidth,
@@ -805,7 +879,8 @@ static void build_properties(UiLayout *layout, const UiModel *model, bool pinned
     int gap = ui_px(scale, SECTION_GAP);
     int cell = ui_px(scale, SWATCH_CELL);
     int edge = ui_px(scale, ISLAND_PADDING);
-    header_add(layout, PANEL_PROPERTIES, pinned, scale, edge, edge);
+    Flow header = {false, edge, edge};
+    header_add(layout, PANEL_PROPERTIES, pinned, scale, &header);
     int headerCount = layout->count;
     int y = edge + ui_px(scale, BUTTON_SIZE) + ui_px(scale, HEADER_GAP);
     const Style *style = &model->style;

@@ -590,6 +590,11 @@ static bool apply_setting(Config *config, const char *key, char *value, const ch
             return false;
         }
         config->ui.autoHide = flag;
+    } else if (strcasecmp(key, "ui_vertical") == 0) {
+        if (!parse_bool(value, &flag)) {
+            return false;
+        }
+        config->ui.vertical = flag;
     } else if (strcasecmp(key, "ui_auto_hide_ms") == 0) {
         if (!parse_int(value, 500, 60000, &number)) {
             return false;
@@ -830,6 +835,7 @@ static void format_config(const Config *config, TextBuffer *out)
         out_text(out, "custom_color = ");
         out_text(out, text);
     }
+    out_setting_bool(out, "ui_vertical", config->ui.vertical);
     out_setting_bool(out, "ui_auto_hide", config->ui.autoHide);
     out_setting_int(out, "ui_auto_hide_ms", config->ui.autoHideMs);
     out_setting_bool(out, "ui_exclude_from_capture", config->ui.excludeFromCapture);

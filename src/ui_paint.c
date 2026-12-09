@@ -522,7 +522,7 @@ void ui_paint_item(Canvas *canvas, int margin, const UiItem *item, ItemState sta
         paint_button(canvas, item, &rect, state, scale);
         break;
     case ITEM_GRIP:
-        icon_draw(canvas, ICON_GRIP, (float)(rect.left + rect.right) * 0.5f,
+        icon_draw(canvas, item->icon, (float)(rect.left + rect.right) * 0.5f,
                   (float)(rect.top + rect.bottom) * 0.5f, (float)ui_px(scale, ICON_SIZE),
                   state.hover ? COLOR_GRIP_HOVER : COLOR_GRIP);
         break;

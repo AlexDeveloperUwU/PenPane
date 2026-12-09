@@ -270,6 +270,27 @@ static void test_custom_colors(void)
     }
 }
 
+/** @brief The vertical menus switch defaults to off, loads, rejects bad values and survives a save. */
+static void test_vertical_menus(void)
+{
+    wchar_t path[MAX_PATH];
+    wchar_t errors[256];
+    Config config;
+    Config loaded;
+    scratch_path(L"penpane_test_vertical.cfg", path, MAX_PATH);
+    config_defaults(&config);
+    assert(!config.ui.vertical);
+    write_text(path, "ui_vertical = on\n");
+    assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
+    assert(config.ui.vertical && errors[0] == L'\0');
+    assert(config_save(&config, path));
+    assert(config_load(&loaded, path, NULL, 0) == CONFIG_LOADED && loaded.ui.vertical);
+    write_text(path, "ui_vertical = maybe\n");
+    assert(config_load(&config, path, errors, 256) == CONFIG_LOADED);
+    assert(!config.ui.vertical && errors[0] != L'\0');
+    DeleteFileW(path);
+}
+
 /** @brief Pin keys load, a reload replaces earlier values, and malformed values are rejected. */
 static void test_pinned_keys(void)
 {
@@ -734,6 +755,7 @@ int main(void)
     test_trigger_count();
     test_defaults();
     test_round_trip();
+    test_vertical_menus();
     test_pinned_keys();
     test_tool_order();
     test_arrow_and_hand_tools();

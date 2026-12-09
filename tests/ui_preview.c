@@ -191,6 +191,9 @@ static void on_event(void *user, const UiEvent *event)
     case UI_EVENT_SET_PASTEL:
         model->pastel = event->index != 0;
         break;
+    case UI_EVENT_SET_VERTICAL:
+        model->vertical = event->index != 0;
+        break;
     case UI_EVENT_OPEN_PICKER:
         model->dialogs ^= UI_DIALOG_BIT(PANEL_COLOR);
         break;
@@ -306,6 +309,8 @@ static void parse_arguments(Preview *preview, int argc, wchar_t **argv, bool *id
                                                                                       : PANEL_CONFIRM);
         } else if (wcscmp(argv[i], L"--pastel") == 0) {
             preview->model.pastel = true;
+        } else if (wcscmp(argv[i], L"--vertical") == 0) {
+            preview->model.vertical = true;
         } else if (wcscmp(argv[i], L"--custom") == 0 && i + 1 < argc) {
             static const Color SAMPLE[8] = {0xFFE63946, 0xFF2A9D8F, 0xFFE9C46A, 0xFF8338EC,
                                             0xFFFF006E, 0xFF06D6A0, 0xFF118AB2, 0xFFFB8500};

@@ -383,6 +383,19 @@ static void draw_grip(const Pen *pen)
 }
 
 /**
+ * @brief Draws the grip dots of a horizontal handle: the same dots as draw_grip, turned a quarter.
+ * @param pen Drawing context.
+ */
+static void draw_grip_horizontal(const Pen *pen)
+{
+    for (int column = 0; column < 3; column++) {
+        for (int row = 0; row < 2; row++) {
+            dot(pen, 3.8f + (float)column * 4.2f, 5.8f + (float)row * 4.4f, 1.05f);
+        }
+    }
+}
+
+/**
  * @brief Draws the letter A of the text tool.
  * @param pen Drawing context.
  */
@@ -473,6 +486,9 @@ static bool draw_icon(Pen *pen, Icon icon)
     switch (icon) {
     case ICON_GRIP:
         draw_grip(pen);
+        break;
+    case ICON_GRIP_H:
+        draw_grip_horizontal(pen);
         break;
     case ICON_LOCK_CLOSED:
         draw_lock(pen, false);

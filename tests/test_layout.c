@@ -91,8 +91,40 @@ static void test_settings_tabs(void)
     }
 }
 
+/**
+ * @brief Vertical menus stack the toolbar and history buttons in a column with the same items, inside the
+ * island.
+ */
+static void test_vertical_menus(void)
+{
+    static UiLayout row;
+    static UiLayout column;
+    UiModel model;
+    memset(&model, 0, sizeof model);
+    model.style = style_default();
+    tool_order_default(model.toolOrder);
+    const PanelId panels[2] = {PANEL_TOOLBAR, PANEL_HISTORY};
+    for (int p = 0; p < 2; p++) {
+        model.vertical = false;
+        ui_layout_build(panels[p], &model, false, 1.0f, &row);
+        model.vertical = true;
+        ui_layout_build(panels[p], &model, false, 1.0f, &column);
+        assert(row.width > row.height && column.height > column.width);
+        assert(column.count == row.count && column.width == row.height && column.height == row.width);
+        for (int i = 0; i < column.count; i++) {
+            assert(column.items[i].rect.left >= 0 && column.items[i].rect.top >= 0);
+            assert(column.items[i].rect.right <= column.width &&
+                   column.items[i].rect.bottom <= column.height);
+            for (int j = i + 1; j < column.count; j++) {
+                assert(!overlaps(&column.items[i].rect, &column.items[j].rect));
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    test_vertical_menus();
     test_settings_tabs();
     test_properties_labels_do_not_overlap();
     printf("layout tests passed\n");

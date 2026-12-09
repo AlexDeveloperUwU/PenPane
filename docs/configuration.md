@@ -35,6 +35,7 @@ The application reads one plain-text file. Every key is optional: a missing key 
 | `laser_pointer` | `false` | boolean | The laser tool shows a dot that follows the pointer instead of a fading trail. Also a button in the properties panel while the laser tool is active. |
 | `ui_auto_hide` | `true` | boolean | Collapse an open toolbar or panel to its handle after the pointer leaves it. When `false`, panels stay open once opened, as if all were pinned. |
 | `ui_auto_hide_ms` | `1200` | 500 to 60000 | Time after the pointer leaves an unpinned panel before it collapses. |
+| `ui_vertical` | `false` | boolean | Stack the buttons of the toolbar and the history panel in a column instead of a row. The settings window has the same switch (Vertical menus). |
 | `ui_exclude_from_capture` | `true` | boolean | Keep the toolbar and panels out of screen recordings and screenshots. |
 | `toolbar_pos` | not set | `x,y` | Saved top-left screen position of the toolbar. Negative values are valid on monitors left of or above the primary one. |
 | `properties_pos` | not set | `x,y` | Saved position of the properties panel. |
@@ -149,6 +150,7 @@ ui_monitor = 0
 tool_lock = true
 ui_auto_hide = true
 ui_auto_hide_ms = 1200
+ui_vertical = false
 ui_exclude_from_capture = true
 toolbar_pos = 640,24
 toolbar_pinned = true
