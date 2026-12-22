@@ -14,7 +14,7 @@ Verified end to end with synthetic input: with drawing on, a click on the applic
 
 ## Focus
 
-Keyboard shortcuts and text input need focus. In drawing mode the overlay drops `WS_EX_NOACTIVATE` and takes the foreground (using a thread-input attach so Windows allows it from a hotkey). The previously focused window is remembered and restored when drawing ends. In passthrough the overlay never takes focus. While attached to a window (note 0099), that window is brought forward before drawing starts and gets the focus back afterwards; the overlay covers only its frame, so clicks beside it reach other programs even while drawing.
+Keyboard shortcuts and text input need focus. In drawing mode the overlay drops `WS_EX_NOACTIVATE` and takes the foreground (using a thread-input attach so Windows allows it from a hotkey). The previously focused window is remembered and restored when drawing ends. A click on the overlay can activate it at a moment when Windows reports no foreground window; then the frontmost open window is remembered instead. In passthrough the overlay never takes focus. While attached to a window (note 0099), that window is brought forward before drawing starts and gets the focus back afterwards; the overlay covers only its frame, so clicks beside it reach other programs even while drawing.
 
 ## Pointer sources
 

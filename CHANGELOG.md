@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-22
+
+### Added
+
+- A window picker with live previews. The window button, `toggle_attach_window` and "Draw on window..." in the tray menu open it; choose with the mouse or the keyboard. The window you were using is preselected, and "Whole screen" goes back to the desktop.
+- The panels sit around the attached window, on the outside, and follow it. Dragging one keeps its distance from the window and does not change your desktop positions.
+
+### Changed
+
+- The window button and `toggle_attach_window` open the picker instead of attaching or detaching at once. The list of window names in the tray menu is gone.
+- Copying or saving as PNG while attached brings that window to the front first, so other windows do not cover it. The setting is now called "Export the full screen or window".
+
+### Fixed
+
+- After switching programs while drawing and clicking the canvas, attaching or turning drawing off brought back an older window, which could cover the one in use.
+- After clicking the canvas, the overlay could end up above the panels, so clicks on the toolbar did nothing.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

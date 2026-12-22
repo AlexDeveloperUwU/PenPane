@@ -94,6 +94,15 @@ AttachStatus attach_refresh(Attach *attach);
 HWND attach_candidate(HWND active);
 
 /**
+ * @brief Finds the open window in front of the others, leaving out minimized and always-on-top ones.
+ *
+ * This is the window the user was in when Windows no longer reports an active one, as happens while a click
+ * is activating PenPane.
+ * @return The window, or NULL when there is none.
+ */
+HWND attach_frontmost(void);
+
+/**
  * @brief Restores a window if it is minimized and makes it the active one.
  * @param target Window to bring forward.
  */

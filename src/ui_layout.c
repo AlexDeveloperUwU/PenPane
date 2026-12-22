@@ -502,11 +502,13 @@ static int settings_general(UiLayout *layout, const UiModel *model, const Settin
     int switchHeight = m->switchHeight;
     int switchX = m->switchX;
     {
-        static const wchar_t *const GENERAL_LABELS[7] = {
-            L"Auto-hide panels",      L"Hide panels from screenshots",
-            L"Vertical menus",        L"Pastel color row",
-            L"Write a debug log",     L"Add desktop to exports",
-            L"Export the full screen"};
+        static const wchar_t *const GENERAL_LABELS[7] = {L"Auto-hide panels",
+                                                         L"Hide panels from screenshots",
+                                                         L"Vertical menus",
+                                                         L"Pastel color row",
+                                                         L"Write a debug log",
+                                                         L"Add desktop to exports",
+                                                         L"Export the full screen or window"};
         const bool generalValues[7] = {model->autoHide,        model->excludeCapture, model->vertical,
                                        model->pastel,          model->debugLog,       model->exportBackground,
                                        model->exportFullScreen};

@@ -29,9 +29,9 @@
 #define ID_AUTOSTART 10
 #define ID_QUIT 11
 #define ID_SAVE_PNG 12
+#define ID_CHOOSE_WINDOW 13
 #define ID_DRAW_MONITOR_BASE 100
 #define ID_UI_MONITOR_BASE 200
-#define ID_WINDOW_BASE 300
 #define ID_LEARN_BASE 1000
 
 /** @brief Notification icon instance. */
@@ -246,34 +246,6 @@ static HMENU screens_menu(int count, int selected, int baseId)
 }
 
 /**
- * @brief Builds the submenu of open windows, with a check mark on the attached one.
- * @param state State holding the windows.
- * @return Submenu handle, ownership passes to the parent menu.
- */
-static HMENU windows_menu(const TrayState *state)
-{
-    HMENU menu = CreatePopupMenu();
-    for (int i = 0; i < state->windows.count; i++) {
-        const AttachChoice *choice = &state->windows.items[i];
-        wchar_t label[ATTACH_TITLE_CHARS * 2];
-        int length = 0;
-        for (const wchar_t *c = choice->title; *c; c++) {
-            if (*c == L'&') {
-                label[length++] = L'&';
-            }
-            label[length++] = *c == L'\t' ? L' ' : *c;
-        }
-        label[length] = L'\0';
-        AppendMenuW(menu, MF_STRING | (choice->window == state->attached ? MF_CHECKED : 0),
-                    (UINT_PTR)(ID_WINDOW_BASE + i), label);
-    }
-    if (state->windows.more) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"More windows not listed");
-    }
-    return menu;
-}
-
-/**
  * @brief Builds the submenu that lists every bindable action.
  * @return Submenu handle, ownership passes to the parent menu.
  */
@@ -308,8 +280,7 @@ static HMENU menu_build(const TrayState *state)
     AppendMenuW(menu, MF_POPUP,
                 (UINT_PTR)screens_menu(state->monitorCount, state->drawMonitor, ID_DRAW_MONITOR_BASE),
                 L"Draw screen");
-    AppendMenuW(menu, MF_POPUP | (state->windows.count == 0 ? MF_GRAYED : 0), (UINT_PTR)windows_menu(state),
-                L"Draw on window");
+    AppendMenuW(menu, MF_STRING | (state->attached ? MF_CHECKED : 0), ID_CHOOSE_WINDOW, L"Draw on window...");
     AppendMenuW(menu, MF_POPUP,
                 (UINT_PTR)screens_menu(state->monitorCount, state->uiMonitor, ID_UI_MONITOR_BASE),
                 L"Tool panels screen");
@@ -336,11 +307,10 @@ static HMENU menu_build(const TrayState *state)
 /**
  * @brief Translates a menu command id into a tray event.
  * @param id Chosen command id, 0 when the menu was dismissed.
- * @param state State the menu was built from.
  * @param event Receives the event.
  * @return true when the id maps to a command.
  */
-static bool event_from_command(int id, const TrayState *state, TrayEvent *event)
+static bool event_from_command(int id, TrayEvent *event)
 {
     static const struct {
         int id;
@@ -354,6 +324,7 @@ static bool event_from_command(int id, const TrayState *state, TrayEvent *event)
         {ID_CANCEL_LEARN, TRAY_CANCEL_LEARN},
         {ID_COPY_PNG, TRAY_COPY_PNG},
         {ID_SAVE_PNG, TRAY_SAVE_PNG},
+        {ID_CHOOSE_WINDOW, TRAY_CHOOSE_WINDOW},
         {ID_RELOAD_CONFIG, TRAY_RELOAD_CONFIG},
         {ID_OPEN_CONFIG, TRAY_OPEN_CONFIG},
         {ID_AUTOSTART, TRAY_TOGGLE_START_WITH_WINDOWS},
@@ -374,11 +345,6 @@ static bool event_from_command(int id, const TrayState *state, TrayEvent *event)
     if (id >= ID_UI_MONITOR_BASE && id < ID_UI_MONITOR_BASE + TRAY_MAX_MONITORS) {
         event->command = TRAY_SET_UI_MONITOR;
         event->value = id - ID_UI_MONITOR_BASE;
-        return true;
-    }
-    if (id >= ID_WINDOW_BASE && id < ID_WINDOW_BASE + state->windows.count) {
-        event->command = TRAY_ATTACH_WINDOW;
-        event->window = state->windows.items[id - ID_WINDOW_BASE].window;
         return true;
     }
     if (id >= ID_LEARN_BASE && id < ID_LEARN_BASE + ACTION_COUNT) {
@@ -417,7 +383,7 @@ bool tray_handle_message(Tray *tray, LPARAM lparam, const TrayState *state, Tray
         return true;
     }
     if (notification == WM_CONTEXTMENU) {
-        return event_from_command(menu_run(tray, state), state, event);
+        return event_from_command(menu_run(tray, state), event);
     }
     return false;
 }

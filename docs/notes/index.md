@@ -65,3 +65,4 @@ One note per non-obvious decision, written from `_template.md`.
 | [0097](0097-arrow-is-an-optional-tool-and-line-has-its-own-icon.md) | Arrow is an optional tool and the line has its own icon |
 | [0098](0098-whiteboard-is-infinite-and-pans-without-zoom.md) | The whiteboard is infinite and pans, without zoom |
 | [0099](0099-attach-to-a-window.md) | The overlay can attach to one window, and is only ever in one place |
+| [0100](0100-window-picker-and-docked-panels.md) | A picker chooses the window, and the panels dock outside it |

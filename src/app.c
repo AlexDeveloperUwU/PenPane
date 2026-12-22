@@ -9,6 +9,7 @@
 #include "attach.h"
 #include "config.h"
 #include "controller.h"
+#include "picker.h"
 #include "version.h"
 #include "hotkeys.h"
 #include "jobs.h"
@@ -24,6 +25,8 @@
 #define WM_APP_TRAY (WM_APP + 1)
 #define WM_APP_ACTIVATE (WM_APP + 2)
 #define WM_APP_ATTACH (WM_APP + 3)
+#define WM_APP_PICKER (WM_APP + 4)
+#define RESTORE_ANIMATION_MS 250
 #define TIMER_ANIMATE 1
 #define TIMER_FADE_WAIT 2
 #define TIMER_FADE_STEP 3
@@ -104,6 +107,8 @@ typedef struct App {
     POINT panLast;
     Attach attach;
     bool attachPosted;
+    Picker *picker;
+    HWND pickerReturn;
     UINT taskbarCreatedMessage;
     Notice pending[PENDING_NOTICE_LIMIT];
     int pendingCount;
@@ -132,6 +137,10 @@ static void save_config(void);
 
 /** @brief Pushes the current tool, style and history state to the floating interface. */
 static void app_sync_ui(void);
+
+/** @brief Keeps the panels around the attached window while it is in use, and at their own places otherwise.
+ */
+static void dock_panels(void);
 
 /**
  * @brief Returns the scene of the current mode.
@@ -253,18 +262,30 @@ static uint32_t now_ms(void)
 }
 
 /**
- * @brief Gives the overlay keyboard focus, remembering the previously focused window.
+ * @brief Remembers the active window of another program, to give the focus back to it later.
+ *
+ * Without this, leaving drawing mode or attaching would bring back a window the user had already left. While
+ * attached, the focus always goes back to the attached window.
  */
-static void focus_overlay(void)
+static void remember_foreground(void)
 {
-    HWND target = overlay_focus_window(&app.overlay);
     HWND foreground = GetForegroundWindow();
-    if (foreground == target) {
-        return;
+    if (!foreground) {
+        foreground = attach_frontmost();
     }
-    if (foreground != app.overlay.window) {
+    if (foreground && GetWindowThreadProcessId(foreground, NULL) != GetCurrentThreadId() &&
+        (!app.attach.target || app.whiteboard)) {
         app.previousForeground = foreground;
     }
+}
+
+/**
+ * @brief Makes one of PenPane's windows the active one.
+ * @param target Window to activate.
+ */
+static void take_foreground(HWND target)
+{
+    HWND foreground = GetForegroundWindow();
     DWORD foregroundThread = foreground ? GetWindowThreadProcessId(foreground, NULL) : 0;
     DWORD thisThread = GetCurrentThreadId();
     bool attached = foregroundThread && foregroundThread != thisThread &&
@@ -272,6 +293,18 @@ static void focus_overlay(void)
     SetForegroundWindow(target);
     if (attached) {
         AttachThreadInput(thisThread, foregroundThread, FALSE);
+    }
+}
+
+/**
+ * @brief Gives the overlay keyboard focus, remembering the previously focused window.
+ */
+static void focus_overlay(void)
+{
+    HWND target = overlay_focus_window(&app.overlay);
+    if (GetForegroundWindow() != target) {
+        remember_foreground();
+        take_foreground(target);
     }
 }
 
@@ -682,6 +715,7 @@ static void app_apply_state(void)
         overlay_raise(&app.overlay);
     }
     if (app.ui) {
+        dock_panels();
         ui_set_visible(app.ui, true, app.drawing || app.drawingsHidden);
         ui_raise(app.ui);
     }
@@ -826,6 +860,18 @@ static int monitor_holding(RECT area)
     return draw_monitor();
 }
 
+static void dock_panels(void)
+{
+    if (!app.ui) {
+        return;
+    }
+    if (app.attach.target && !app.whiteboard && (app.drawing || app.attach.inFront)) {
+        ui_dock(app.ui, &app.attach.bounds, app.monitors[monitor_holding(app.attach.bounds)].work);
+    } else {
+        ui_dock(app.ui, NULL, app.monitors[panel_monitor()].work);
+    }
+}
+
 /**
  * @brief Goes back from the attached window to the whole monitor it is on, taking the drawings along.
  */
@@ -837,6 +883,9 @@ static void detach_window(void)
     RECT before = desktop_area();
     int monitor = monitor_holding(before);
     attach_end(&app.attach);
+    if (app.ui) {
+        ui_forget_dock_offsets(app.ui);
+    }
     LOG("detached, draw monitor %d", monitor);
     if (monitor != draw_monitor()) {
         app.config.drawMonitor = monitor;
@@ -884,8 +933,11 @@ static void handle_attach_change(void)
         set_drawing(false);
     } else if (!app.drawing && wasInFront != app.attach.inFront) {
         app_apply_state();
-    } else if (app.overlayReady && !EqualRect(&before, &app.attach.bounds)) {
-        follow_attached_window();
+    } else if (!EqualRect(&before, &app.attach.bounds)) {
+        if (app.overlayReady) {
+            follow_attached_window();
+        }
+        dock_panels();
     }
 }
 
@@ -924,6 +976,9 @@ static void attach_window(HWND target)
     RECT before = desktop_area();
     attach_end(&app.attach);
     app.attach = next;
+    if (app.ui) {
+        ui_forget_dock_offsets(app.ui);
+    }
     rebase_desktop_scene(before);
     LOG("attached at %ld,%ld", next.bounds.left, next.bounds.top);
     app.attach.inFront = true;
@@ -935,25 +990,74 @@ static void attach_window(HWND target)
 }
 
 /**
- * @brief Attaches to the active window, or detaches when attached already.
- *
- * While drawing, PenPane has the keyboard focus, so the window that was active before it is used.
+ * @brief Closes the window picker and applies its result.
+ * @param choice How the picker ended.
+ * @param window Chosen window, for PICKER_WINDOW.
  */
-static void toggle_attached_window(void)
+static void end_picker(PickerChoice choice, HWND window)
 {
-    if (app.attach.target) {
+    Picker *picker = app.picker;
+    if (!picker) {
+        return;
+    }
+    app.picker = NULL;
+    if (choice != PICKER_WINDOW && GetForegroundWindow() == picker_window(picker)) {
+        if (app.drawing && app.overlayReady) {
+            focus_overlay();
+        } else if (IsWindow(app.pickerReturn)) {
+            SetForegroundWindow(app.pickerReturn);
+        }
+    }
+    if (choice == PICKER_WHOLE_SCREEN) {
         detach_window();
+    } else if (choice == PICKER_WINDOW && window != app.attach.target) {
+        attach_window(window);
+    } else if (choice == PICKER_WINDOW) {
+        app.whiteboard = false;
+        app.drawingsHidden = false;
+        app.drawing = true;
+        prepare_attached_window();
+        app_apply_state();
+    }
+    picker_close(picker);
+}
+
+/**
+ * @brief Opens the window picker with the active window selected, or closes it when it is open.
+ *
+ * While drawing, PenPane has the keyboard focus, so the window that was active before it is selected.
+ */
+static void toggle_picker(void)
+{
+    if (app.picker) {
+        end_picker(PICKER_CANCELLED, NULL);
         return;
     }
-    HWND target = attach_candidate(GetForegroundWindow());
-    if (!target && app.drawing) {
-        target = attach_candidate(app.previousForeground);
-    }
-    if (!target) {
-        notify(L"No active window", L"Click the window you want to draw on, then attach again.");
+    AttachList windows;
+    attach_list(&windows);
+    if (windows.count == 0 && !app.attach.target) {
+        notify(L"No open windows", L"Open the window you want to draw on, then try again.");
         return;
     }
-    attach_window(target);
+    HWND active = attach_candidate(GetForegroundWindow());
+    if (!active) {
+        active = attach_candidate(app.previousForeground);
+    }
+    refresh_monitors();
+    RECT place = draw_area();
+    if (active && !IsIconic(active)) {
+        GetWindowRect(active, &place);
+    }
+    PickerSetup setup = {&windows, active, app.attach.target, app.monitors[monitor_holding(place)].work};
+    app.pickerReturn = active;
+    app.picker = picker_open(app.messageWindow, WM_APP_PICKER, &setup);
+    if (!app.picker) {
+        LOG("window picker could not be opened (error %lu)", GetLastError());
+        notify(L"Window picker", L"The list of windows could not be shown. Try again.");
+        return;
+    }
+    LOG("window picker opened with %d window(s)", windows.count);
+    take_foreground(picker_window(app.picker));
 }
 
 /**
@@ -1043,6 +1147,23 @@ static bool composite_over_desktop(Canvas *export, RECT screen)
 }
 
 /**
+ * @brief Brings the attached window forward for a screenshot, so that other windows do not cover it.
+ */
+static void uncover_attached_window(void)
+{
+    if (!app.attach.target || app.whiteboard || !app.config.exportBackground) {
+        return;
+    }
+    bool minimized = IsIconic(app.attach.target) != 0;
+    prepare_attached_window();
+    if (minimized) {
+        Sleep(RESTORE_ANIMATION_MS);
+        attach_refresh(&app.attach);
+        app_apply_state();
+    }
+}
+
+/**
  * @brief Renders the active drawing into a canvas that covers only the exported area.
  *
  * The area is the painted extent, or the whole draw area when "export the full screen" is on. On the
@@ -1054,6 +1175,7 @@ static bool composite_over_desktop(Canvas *export, RECT screen)
  */
 static bool render_export(Canvas *export, RECT *local, bool *opaque)
 {
+    uncover_attached_window();
     Scene *scene = active_scene();
     RECT region = {0, 0, 0, 0};
     RECT place = draw_area();
@@ -1257,7 +1379,7 @@ static void perform_action(Action action)
         toggle_drawings();
         break;
     case ACTION_TOGGLE_ATTACH_WINDOW:
-        toggle_attached_window();
+        toggle_picker();
         break;
     case ACTION_ASK_CLEAR:
         set_dialog(PANEL_CONFIRM, true);
@@ -2025,6 +2147,9 @@ static bool supersede_stale_pointer(bool isPress)
  */
 static void handle_pointer(int phase, POINT screen, float pressure, bool contact)
 {
+    if (phase == 0 && app.picker) {
+        return;
+    }
     if (phase == 0 && pan_wanted()) {
         start_pan(screen, false);
         app.pointerDown = true;
@@ -2223,7 +2348,19 @@ static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wpar
         refresh_cursor();
         return TRUE;
     case WM_MOUSEACTIVATE:
-        return app.drawing ? MA_ACTIVATE : MA_NOACTIVATE;
+        if (!app.drawing) {
+            return MA_NOACTIVATE;
+        }
+        remember_foreground();
+        return MA_ACTIVATE;
+    case WM_POINTERACTIVATE:
+        remember_foreground();
+        break;
+    case WM_ACTIVATE:
+        if (LOWORD(wparam) != WA_INACTIVE && app.ui) {
+            ui_raise(app.ui);
+        }
+        break;
     default:
         break;
     }
@@ -2288,7 +2425,7 @@ static void build_tray_state(TrayState *state)
     state->autoHideUi = app.config.ui.autoHide;
     state->startWithWindows = autostart_get();
     state->learning = app.learning;
-    state->attached = app.attach.target;
+    state->attached = app.attach.target != NULL;
 }
 
 /**
@@ -2386,12 +2523,8 @@ static void handle_tray_event(const TrayEvent *event)
     case TRAY_SET_WHITEBOARD_MODE:
         set_whiteboard(true);
         break;
-    case TRAY_ATTACH_WINDOW:
-        if (event->window == app.attach.target) {
-            detach_window();
-        } else {
-            attach_window(event->window);
-        }
+    case TRAY_CHOOSE_WINDOW:
+        toggle_picker();
         break;
     case TRAY_SET_DRAW_MONITOR:
         if (app.attach.target) {
@@ -2526,9 +2659,6 @@ static LRESULT CALLBACK message_procedure(HWND window, UINT message, WPARAM wpar
         TrayState state;
         TrayEvent event;
         build_tray_state(&state);
-        if (LOWORD(lparam) == WM_CONTEXTMENU) {
-            attach_list(&state.windows);
-        }
         if (app.tray && tray_handle_message(app.tray, lparam, &state, &event)) {
             handle_tray_event(&event);
         }
@@ -2536,6 +2666,9 @@ static LRESULT CALLBACK message_procedure(HWND window, UINT message, WPARAM wpar
     }
     case WM_APP_ATTACH:
         handle_attach_change();
+        return 0;
+    case WM_APP_PICKER:
+        end_picker((PickerChoice)wparam, (HWND)lparam);
         return 0;
     case WM_APP_ACTIVATE:
         set_drawing(!app.drawing);
@@ -2737,6 +2870,7 @@ int app_run(HINSTANCE instance)
     if (app.emergencyRegistered) {
         UnregisterHotKey(app.messageWindow, EMERGENCY_HOTKEY_ID);
     }
+    picker_close(app.picker);
     attach_end(&app.attach);
     destroy_overlay();
     ui_destroy(app.ui);

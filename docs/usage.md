@@ -13,9 +13,10 @@ Run `PenPane.exe`. It lives in the notification area. Starting it a second time 
 
 In desktop mode PenPane can cover one window instead of the whole screen. It is always in one place: on the desktop or on that window.
 
-- **Attach to the active window:** click the window button in the toolbar (next to the drawing button), or press a key or pen button bound to `toggle_attach_window` (tray menu > Remap buttons > "Toggle attach window").
-- **Choose a window by name:** tray menu > Draw on window.
-- **Detach:** use the same button or shortcut again, click the checked window in the tray menu, pick a draw screen, or close the window.
+- **Choose a window:** click the window button in the toolbar (next to the drawing button), use tray menu > Draw on window..., or press a key or pen button bound to `toggle_attach_window` (tray menu > Remap buttons > "Toggle attach window"). A picker shows every open window with a live preview; minimized ones show their icon. Click one, or move with the arrow keys or `Tab` and press `Enter`. The window you were using is already selected, so `Enter` alone takes it. `Esc`, a click outside, or the button again cancels.
+- **Change or detach:** open the picker again. A pin marks the current window, and **Whole screen** goes back to the desktop. Picking a draw screen or closing the window detaches too.
+
+The panels move next to the window, on the outside: the toolbar above it, the properties to its left and the history at the bottom left (with vertical panels, the toolbar goes to the right). Where there is no room they use another side, and around a maximized window they go inside, against its edge. Drag one and it keeps that distance until you change window or detach; your desktop positions are not changed. The panels return to those positions on the whiteboard, and while drawing is off and the window is minimized or not active.
 
 Your drawings come along, move with the window, and stay where they are on screen when you detach. What falls outside the window is hidden, not deleted. Resizing the window does not scale them, and they do not follow scrolling. With drawing off they show only while that window is active. Minimizing the window turns drawing off; turning it on again brings the window back. The whiteboard always fills the screen.
 
@@ -75,4 +76,4 @@ Use the copy and save buttons in the undo and redo panel, bind `copy_png` or `sa
 
 On the whiteboard the export always covers everything on the board plus a small margin, however far you panned (an empty board exports the screen). A board larger than 16384 pixels on a side, or 64 million pixels in total, is refused with a notice; erase or move the far-away drawings first.
 
-Two switches in Settings, General tab, change what is exported; both are on by default. **Export the full screen** exports the whole draw screen in desktop mode instead of only the painted area. **Add desktop to exports** (desktop mode only) puts the drawing over a screenshot of what is behind it, without the overlay or the tool panels, so the PNG is opaque. The matching config keys are `export_full_screen` and `export_background`.
+Two switches in Settings, General tab, change what is exported; both are on by default. **Export the full screen or window** exports the whole draw screen in desktop mode, or the whole window while attached to one, instead of only the painted area. While attached, PenPane first brings that window to the front so other windows do not cover it; windows that are always on top can still appear. **Add desktop to exports** (desktop mode only) puts the drawing over a screenshot of what is behind it, without the overlay or the tool panels, so the PNG is opaque. The matching config keys are `export_full_screen` and `export_background`.

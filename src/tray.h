@@ -10,11 +10,10 @@
 #include <windows.h>
 
 #include "actions.h"
-#include "attach.h"
 
 #define TRAY_MAX_MONITORS 8
 
-/** @brief State the menu reflects. windows needs filling only when the menu is about to open. */
+/** @brief State the menu reflects. */
 typedef struct TrayState {
     bool drawing;
     bool whiteboard;
@@ -25,8 +24,7 @@ typedef struct TrayState {
     bool autoHideUi;
     bool startWithWindows;
     bool learning;
-    HWND attached;
-    AttachList windows;
+    bool attached;
 } TrayState;
 
 /** @brief Commands the menu can produce. */
@@ -37,7 +35,7 @@ typedef enum TrayCommand {
     TRAY_SET_WHITEBOARD_MODE,
     TRAY_SET_DRAW_MONITOR,
     TRAY_SET_UI_MONITOR,
-    TRAY_ATTACH_WINDOW,
+    TRAY_CHOOSE_WINDOW,
     TRAY_TOGGLE_HIDE_UI_FROM_CAPTURE,
     TRAY_TOGGLE_AUTO_HIDE_UI,
     TRAY_LEARN_ACTION,
@@ -51,12 +49,11 @@ typedef enum TrayCommand {
 } TrayCommand;
 
 /** @brief A menu choice. value is a monitor index for the SET_*_MONITOR commands; action is set for
- * TRAY_LEARN_ACTION and window for TRAY_ATTACH_WINDOW. */
+ * TRAY_LEARN_ACTION. */
 typedef struct TrayEvent {
     TrayCommand command;
     int value;
     Action action;
-    HWND window;
 } TrayEvent;
 
 /** @brief Opaque instance. */

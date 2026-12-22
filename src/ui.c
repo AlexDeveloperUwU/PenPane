@@ -8,6 +8,7 @@
 #include <wctype.h>
 #include <windowsx.h>
 
+#include "dock.h"
 #include "shapes_ui.h"
 #include "ui_internal.h"
 
@@ -20,6 +21,7 @@
 #define HANDLE_RADIUS 10
 #define DEFAULT_EDGE_MARGIN 8
 #define DEFAULT_SIDE_MARGIN 16
+#define DOCK_GAP 8
 
 /** @brief One floating window with its layout, canvas and interaction state. */
 typedef struct Island {
@@ -69,6 +71,11 @@ struct Ui {
     bool visible;
     bool captureHidden;
     bool drawing;
+    bool docked;
+    RECT dockFrame;
+    RECT dockWork;
+    POINT dockPlace[PANEL_COUNT];
+    POINT dockOffset[PANEL_COUNT];
     Island islands[PANEL_ISLAND_COUNT];
 };
 
@@ -210,10 +217,18 @@ static void emit_slider_end(Ui *ui)
 
 /**
  * @brief Emits a panel moved event and records the position as the saved placement.
+ *
+ * While docked, only the distance from the docked place is kept and nothing is emitted.
  * @param island Island that moved.
  */
 static void emit_moved(Island *island)
 {
+    Ui *ui = island->ui;
+    if (ui->docked && !UI_PANEL_IS_DIALOG(island->id)) {
+        ui->dockOffset[island->id].x = island->x - ui->dockPlace[island->id].x;
+        ui->dockOffset[island->id].y = island->y - ui->dockPlace[island->id].y;
+        return;
+    }
     UiEvent event;
     memset(&event, 0, sizeof event);
     event.kind = UI_EVENT_PANEL_MOVED;
@@ -266,6 +281,41 @@ static void island_move_window(const Island *island)
 {
     SetWindowPos(island->window, NULL, island->x - island->margin, island->y - island->margin, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+/**
+ * @brief Moves the panels around the attached window for its current frame and their current sizes.
+ * @param ui UI instance; nothing happens when it is not docked.
+ */
+static void place_docked(Ui *ui)
+{
+    if (!ui->docked) {
+        return;
+    }
+    SIZE sizes[PANEL_COUNT];
+    for (int i = 0; i < PANEL_COUNT; i++) {
+        int width;
+        int height;
+        island_content_size(&ui->islands[i], &width, &height);
+        sizes[i] = (SIZE){width, height};
+    }
+    DockSpace space = {ui->dockFrame, ui->dockWork, ui_px(ui->islands[PANEL_TOOLBAR].scale, DOCK_GAP),
+                       ui->model.vertical};
+    dock_place(&space, sizes, ui->dockPlace);
+    for (int i = 0; i < PANEL_COUNT; i++) {
+        Island *island = &ui->islands[i];
+        int x = ui->dockPlace[i].x + ui->dockOffset[i].x;
+        int y = ui->dockPlace[i].y + ui->dockOffset[i].y;
+        island_clamp(island, &x, &y, sizes[i].cx, sizes[i].cy);
+        if (island->dragging || (x == island->x && y == island->y)) {
+            continue;
+        }
+        island->x = x;
+        island->y = y;
+        if (island->shown) {
+            island_move_window(island);
+        }
+    }
 }
 
 /**
@@ -399,6 +449,7 @@ static void island_apply_geometry(Island *island)
 {
     int width;
     int height;
+    place_docked(island->ui);
     island_content_size(island, &width, &height);
     int canvasWidth = width + 2 * island->margin;
     int canvasHeight = height + 2 * island->margin;
@@ -610,6 +661,9 @@ static void island_set_hover(Island *island, int hover)
  */
 static void island_keep_center(Island *island, int previousWidth, int previousHeight)
 {
+    if (island->ui->docked) {
+        return;
+    }
     island->x += (previousWidth - island->layout.width) / 2;
     island->y += (previousHeight - island->layout.height) / 2;
     if (island->ui->settings.placement[island->id].set) {
@@ -1303,8 +1357,36 @@ void ui_set_capture_hidden(Ui *ui, bool hidden)
     }
 }
 
+void ui_dock(Ui *ui, const RECT *frame, RECT workArea)
+{
+    if (frame) {
+        ui->docked = true;
+        ui->dockFrame = *frame;
+        ui->dockWork = workArea;
+        place_docked(ui);
+    } else if (ui->docked) {
+        ui->docked = false;
+        ui_place_defaults(ui, workArea, false);
+    }
+}
+
+void ui_forget_dock_offsets(Ui *ui)
+{
+    memset(ui->dockOffset, 0, sizeof ui->dockOffset);
+}
+
 void ui_place_defaults(Ui *ui, RECT workArea, bool forceAll)
 {
+    if (ui->docked) {
+        if (forceAll) {
+            ui->docked = false;
+            ui_forget_dock_offsets(ui);
+            ui_place_defaults(ui, workArea, true);
+            ui->docked = true;
+            place_docked(ui);
+        }
+        return;
+    }
     for (int i = 0; i < PANEL_COUNT; i++) {
         Island *island = &ui->islands[i];
         if (!forceAll && ui->settings.placement[i].set) {

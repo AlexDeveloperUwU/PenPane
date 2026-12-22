@@ -192,6 +192,44 @@ void attach_activate(HWND target)
 }
 
 /**
+ * @brief Tells whether a user would recognize a window as an open one.
+ * @param window Window to test.
+ * @return false for tool windows, untitled or invisible ones, dialogs and PenPane itself.
+ */
+static bool is_open_window(HWND window)
+{
+    DWORD cloaked = 0;
+    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 ||
+        attach_candidate(window) != window || GetWindowTextLengthW(window) == 0) {
+        return false;
+    }
+    return !compositor_attribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked) || cloaked == 0;
+}
+
+/**
+ * @brief Stops at the first window that is open, shown and not always on top.
+ * @param window Window being enumerated, front to back.
+ * @param data HWND that receives it.
+ * @return FALSE once found, which ends the enumeration.
+ */
+static BOOL CALLBACK find_frontmost(HWND window, LPARAM data)
+{
+    if (IsIconic(window) || (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ||
+        !is_open_window(window)) {
+        return TRUE;
+    }
+    *(HWND *)data = window;
+    return FALSE;
+}
+
+HWND attach_frontmost(void)
+{
+    HWND found = NULL;
+    EnumWindows(find_frontmost, (LPARAM)&found);
+    return found;
+}
+
+/**
  * @brief Adds a window to the list when a user would recognize it as an open window.
  * @param window Window being enumerated.
  * @param data AttachList to extend.
@@ -200,12 +238,7 @@ void attach_activate(HWND target)
 static BOOL CALLBACK collect_window(HWND window, LPARAM data)
 {
     AttachList *list = (AttachList *)data;
-    DWORD cloaked = 0;
-    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 ||
-        attach_candidate(window) != window || GetWindowTextLengthW(window) == 0) {
-        return TRUE;
-    }
-    if (compositor_attribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked) && cloaked != 0) {
+    if (!is_open_window(window)) {
         return TRUE;
     }
     if (list->count == ATTACH_LIST_MAX) {

@@ -12,7 +12,7 @@ The overlay always covered a whole monitor. Annotations meant for one program st
 PenPane is either on the desktop or on one window, never both. `attach.h` follows the window; `desktop_area` in `app.c` returns its visible frame instead of the monitor, and the rest of the application keeps working relative to that rectangle. The whiteboard always fills the monitor.
 
 - **One scene.** Attaching and detaching shift the desktop scene and its whole history (`scene_translate`) by the difference between the two origins, so drawings stay where they are on screen and undo keeps working.
-- **Choosing.** `toggle_attach_window` and the toolbar button take the active window; while drawing, the one that was active before. The tray menu lists open windows by name instead, because opening that menu changes the active window.
+- **Choosing.** Since 0.12.0 a picker asks which window, see note 0100. It starts on the active window; while drawing, on the one that was active before.
 - **Visibility.** With drawing off, annotations show only while the window, or a dialog it owns, is active. PenPane's own windows do not count.
 - **Ending.** Closing the window, or hiding it (programs that close to the tray), detaches and turns drawing off. The monitor the window was on becomes the draw monitor and is saved. This is an exception to note 0077: the drawings are on that monitor now, and would be out of view on another one.
 

@@ -250,10 +250,28 @@ void ui_set_visible(Ui *ui, bool visible, bool drawing);
  */
 void ui_set_capture_hidden(Ui *ui, bool hidden);
 /**
+ * @brief Keeps the panels around a window, or puts them back at their own places.
+ *
+ * While docked, dragging a panel changes its distance from the window, also for the next time it is docked,
+ * and the saved positions stay as they are. Call it again whenever the window moves.
+ * @param ui Instance to change.
+ * @param frame Window frame in screen coordinates, or NULL to undock.
+ * @param workArea Work area of the monitor with the window, or the one that hosts the panels when undocking.
+ */
+void ui_dock(Ui *ui, const RECT *frame, RECT workArea);
+
+/**
+ * @brief Forgets how far docked panels were dragged, for when the window changes. Nothing moves until
+ * ui_dock.
+ * @param ui Instance to change.
+ */
+void ui_forget_dock_offsets(Ui *ui);
+
+/**
  * @brief Places islands that have no saved position at their defaults on a monitor.
  *
  * Defaults mirror Excalidraw: toolbar centered at the top, properties panel at the left,
- * history panel at the bottom left.
+ * history panel at the bottom left. Docked panels stay docked: only the saved positions change then.
  * @param ui Instance to change.
  * @param workArea Work area of the monitor that should host the UI.
  * @param forceAll true to ignore saved positions and reposition every island. In that case every
