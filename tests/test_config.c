@@ -477,6 +477,7 @@ static void test_clear_action(void)
     wchar_t path[MAX_PATH];
     Action action;
     config_defaults(&config);
+    assert(action_from_name("toggle_attach_window", &action) && action == ACTION_TOGGLE_ATTACH_WINDOW);
     Binding second = {key(VK_F20, 0), GESTURE_SINGLE, ACTION_UNDO};
     assert(config_set_binding(&config, second));
     config_clear_action(&config, ACTION_UNDO);

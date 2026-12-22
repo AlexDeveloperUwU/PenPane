@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-22
+
+### Added
+
+- Draw on one window instead of the whole screen. The new window button in the toolbar, or the bindable action `toggle_attach_window`, attaches PenPane to the active window; "Draw on window" in the tray menu lists the open windows by name. The drawings move with the window and, with drawing off, show only while it is active. Detach the same way, or close the window, and PenPane goes back to the whole screen with your drawings.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

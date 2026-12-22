@@ -115,6 +115,32 @@ static void test_record_change(void)
 }
 
 /**
+ * @brief Shifting the scene moves the elements and both histories, and is not an undo step itself.
+ */
+static void test_translate_shifts_history(void)
+{
+    Scene scene;
+    scene_init(&scene);
+    Element first = make_rectangle(0, 0, 10, 10);
+    Element second = make_rectangle(20, 20, 40, 40);
+    assert(scene_add(&scene, &first));
+    scene_commit(&scene);
+    assert(scene_add(&scene, &second));
+    scene_commit(&scene);
+    assert(scene_undo(&scene));
+    scene_translate(&scene, -100, 50);
+    assert(scene.items[0].from.x == -100 && scene.items[0].to.y == 60);
+    assert(scene_redo(&scene));
+    assert(scene.count == 2 && scene.items[1].from.x == -80 && scene.items[1].from.y == 70);
+    scene_clear(&scene);
+    scene_translate(&scene, 100, -50);
+    assert(scene_undo(&scene));
+    assert(scene.count == 2 && scene.items[0].from.x == 0 && scene.items[1].from.y == 20);
+    assert(scene_undo(&scene) && scene_undo(&scene) && !scene_undo(&scene));
+    scene_destroy(&scene);
+}
+
+/**
  * @brief Removing several elements in one step undoes together.
  */
 static void test_grouped_remove(void)
@@ -328,6 +354,7 @@ int main(void)
     test_commit_clears_redo();
     test_clear_is_undoable();
     test_record_change();
+    test_translate_shifts_history();
     test_grouped_remove();
     test_pen_copy();
     test_hit_rectangle();

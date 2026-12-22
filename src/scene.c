@@ -223,6 +223,33 @@ void scene_clear(Scene *scene)
 }
 
 /**
+ * @brief Shifts every element copy held by a list of steps.
+ * @param steps Steps to shift.
+ * @param count Number of steps.
+ * @param dx Pixels to the right.
+ * @param dy Pixels downwards.
+ */
+static void steps_translate(Step *steps, int count, float dx, float dy)
+{
+    for (int i = 0; i < count; i++) {
+        for (int n = 0; n < steps[i].count; n++) {
+            element_translate(&steps[i].ops[n].before, dx, dy);
+            element_translate(&steps[i].ops[n].after, dx, dy);
+        }
+    }
+}
+
+void scene_translate(Scene *scene, float dx, float dy)
+{
+    for (int i = 0; i < scene->count; i++) {
+        element_translate(&scene->items[i], dx, dy);
+    }
+    steps_translate(scene->undo, scene->undoCount, dx, dy);
+    steps_translate(scene->redo, scene->redoCount, dx, dy);
+    steps_translate(&scene->pending, 1, dx, dy);
+}
+
+/**
  * @brief Applies the inverse (undo) or the forward (redo) effect of a step.
  * @param scene Target scene.
  * @param step Step to apply.

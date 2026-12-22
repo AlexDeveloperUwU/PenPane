@@ -11,7 +11,7 @@ PenPane is a single native executable written in C11 against Win32. There is no 
 | Behavior | `controller`, `pen`, `hittest`, `trail`, `tool` | Pointer and keyboard interaction for every tool, freehand model, hit testing, fading laser and eraser trails |
 | Drawing | `render` | Draws elements, selection decoration, text caret, clipped to a rectangle |
 | Input | `gesture`, `hotkeys`, `config`, `actions` | Single, double and long gestures, global hotkeys, mouse buttons, learn mode, plain-text configuration |
-| Shell | `app`, `overlay`, `ui`, `tray`, `clipboard`, `jobs`, `log`, `main` | State machine, overlay window, floating islands and dialogs, tray icon, PNG export, background work, optional event log |
+| Shell | `app`, `overlay`, `attach`, `ui`, `tray`, `clipboard`, `jobs`, `log`, `main` | State machine, overlay window, following one window of another program, floating islands and dialogs, tray icon, PNG export, background work, optional event log |
 
 `log` is off by default. A `LOG(...)` call tests one flag; when the log is on it formats one line on the stack and writes it straight to the file (no heap, no buffer kept), rotating at 1 MB. It is called from the UI thread only and records events, never pointer movement.
 
@@ -39,6 +39,8 @@ None of `gesture`, `pen`, `hittest`, `scene` and `controller` includes a Windows
 | Drawing | overlay visible, capture on | taken by the overlay | backdrop alpha 1 keeps empty pixels hit-testable |
 
 The whiteboard is always drawing; turning drawing off hides it. Desktop and whiteboard have separate scenes and histories.
+
+In desktop mode the overlay covers the draw monitor or, while attached, the frame of one window (note 0099). Attached, Passthrough becomes Hidden while another program is active. Event hooks report moves and focus changes; they exist only while attached and post one coalesced `WM_APP_ATTACH`.
 
 ## Threads and timers
 

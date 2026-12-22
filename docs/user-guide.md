@@ -48,6 +48,8 @@ The mode button in the history panel switches between the two. Each keeps its ow
 
 **Desktop** draws on a transparent layer over your screen. With drawing off, your drawings stay visible and clicks go through to the programs below. The eye hides the drawings without deleting them. Optional auto-fade (`auto_fade_seconds`) clears them after a delay.
 
+**On one window:** to draw on a single program, click its window, then click the window button in the toolbar. PenPane covers only that window, and your drawings move with it. With drawing off they show only while you are using that window. Click the button again, or close the window, to go back to the whole screen; your drawings come back with you. You can also pick a window by name in the tray menu under "Draw on window", or bind `toggle_attach_window` to a key or pen button.
+
 **Whiteboard** is an opaque dark canvas that has no edges. Draw as far in any direction as you like and move the board:
 
 - hold the **middle mouse button** and drag, or
@@ -61,7 +63,7 @@ The mode button in the history panel switches between the two. Each keeps its ow
 
 Use the copy and save buttons in the history panel, the tray menu, or bound keys (`copy_png`, `save_png`).
 
-- **Desktop:** the painted area (or the whole screen with "Export the full screen"), with transparency, or over a screenshot of the desktop behind it when "Add desktop to exports" is on.
+- **Desktop:** the painted area (or the whole screen, or whole window when attached to one, with "Export the full screen"), with transparency, or over a screenshot of the desktop behind it when "Add desktop to exports" is on.
 - **Whiteboard:** everything on the board, however far you panned, with a small margin, on the board background. An empty board exports what is on screen.
 
 A board larger than 16384 pixels on a side (or 64 million pixels in all) cannot be exported; PenPane tells you instead of cutting it. Erase or move the far-away drawings and try again.

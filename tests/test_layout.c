@@ -122,8 +122,34 @@ static void test_vertical_menus(void)
     }
 }
 
+/**
+ * @brief The toolbar has one attach button, highlighted only while attached to a window.
+ */
+static void test_attach_button(void)
+{
+    static UiLayout layout;
+    UiModel model;
+    memset(&model, 0, sizeof model);
+    tool_order_default(model.toolOrder);
+    for (int attached = 0; attached < 2; attached++) {
+        model.attached = attached != 0;
+        ui_layout_build(PANEL_TOOLBAR, &model, false, 1.0f, &layout);
+        int found = 0;
+        for (int i = 0; i < layout.count; i++) {
+            const UiItem *item = &layout.items[i];
+            if (item->kind == ITEM_BUTTON && item->event.kind == UI_EVENT_ACTION &&
+                item->event.action == ACTION_TOGGLE_ATTACH_WINDOW) {
+                assert(item->selected == model.attached);
+                found++;
+            }
+        }
+        assert(found == 1);
+    }
+}
+
 int main(void)
 {
+    test_attach_button();
     test_vertical_menus();
     test_settings_tabs();
     test_properties_labels_do_not_overlap();

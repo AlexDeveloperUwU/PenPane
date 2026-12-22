@@ -37,6 +37,7 @@
     X(ACTION_TOGGLE_DRAWINGS, "toggle_drawings")                                                             \
     X(ACTION_ASK_CLEAR, "ask_clear")                                                                         \
     X(ACTION_OPEN_SETTINGS, "open_settings")                                                                 \
+    X(ACTION_TOGGLE_ATTACH_WINDOW, "toggle_attach_window")                                                   \
     X(ACTION_EMERGENCY_EXIT, "emergency_exit")
 
 /** @brief Every bindable action. */

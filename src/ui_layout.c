@@ -231,6 +231,9 @@ static void build_toolbar(UiLayout *layout, const UiModel *model, bool pinned, f
         layout, &flow, button, model->drawing ? ICON_DRAWING_ON : ICON_DRAWING_OFF, ACTION_TOGGLE_OVERLAY);
     drawing->selected = model->drawing;
     flow.pos += button + gap;
+    button_action(layout, &flow, button, ICON_WINDOW, ACTION_TOGGLE_ATTACH_WINDOW)->selected =
+        model->attached;
+    flow.pos += button + gap;
 
     divider_add(layout, scale, &flow, button);
 

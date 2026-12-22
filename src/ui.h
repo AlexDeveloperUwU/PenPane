@@ -47,7 +47,8 @@
  * @brief Application state the UI renders.
  *
  * toolShortcut holds the extra shortcut of each tool, empty when it has none. learningTool is the
- * tool whose shortcut is waiting for a button press, or -1. settingsTab is the tab of the settings window.
+ * tool whose shortcut is waiting for a button press, or -1. attached is true while drawing on one window.
+ * settingsTab is the tab of the settings window.
  */
 typedef struct UiModel {
     Tool tool;
@@ -58,6 +59,7 @@ typedef struct UiModel {
     bool canRedo;
     bool whiteboard;
     bool drawing;
+    bool attached;
     bool laserPointer;
     Tool toolOrder[TOOL_COUNT];
     unsigned hiddenTools;

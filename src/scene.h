@@ -105,6 +105,16 @@ void scene_commit(Scene *scene);
 void scene_clear(Scene *scene);
 
 /**
+ * @brief Shifts every element and the whole history, for when the origin of the drawing area changes.
+ *
+ * Nothing is recorded, so undo and redo keep working at the new position. The caller repaints.
+ * @param scene Target scene.
+ * @param dx Pixels to the right.
+ * @param dy Pixels downwards.
+ */
+void scene_translate(Scene *scene, float dx, float dy);
+
+/**
  * @brief Undoes the last step.
  * @param scene Target scene.
  * @return true when something was undone.

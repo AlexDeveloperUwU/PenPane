@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <wtsapi32.h>
 
+#include "attach.h"
 #include "config.h"
 #include "controller.h"
 #include "version.h"
@@ -22,6 +23,7 @@
 
 #define WM_APP_TRAY (WM_APP + 1)
 #define WM_APP_ACTIVATE (WM_APP + 2)
+#define WM_APP_ATTACH (WM_APP + 3)
 #define TIMER_ANIMATE 1
 #define TIMER_FADE_WAIT 2
 #define TIMER_FADE_STEP 3
@@ -100,6 +102,8 @@ typedef struct App {
     POINT pressStart;
     bool panWithMiddle;
     POINT panLast;
+    Attach attach;
+    bool attachPosted;
     UINT taskbarCreatedMessage;
     Notice pending[PENDING_NOTICE_LIMIT];
     int pendingCount;
@@ -121,6 +125,10 @@ static void reset_options(void);
 
 /** @brief Puts the toolbar and the panels back at their default places. */
 static void reset_positions(void);
+
+/** @brief Persists the configuration without blocking the message loop; skipped while the file is protected.
+ */
+static void save_config(void);
 
 /** @brief Pushes the current tool, style and history state to the floating interface. */
 static void app_sync_ui(void);
@@ -215,6 +223,24 @@ static int draw_monitor(void)
 static int panel_monitor(void)
 {
     return usable_monitor(app.config.uiMonitor);
+}
+
+/**
+ * @brief Screen area of desktop drawings: the attached window, or the draw monitor when detached.
+ * @return Rectangle in virtual-desktop coordinates; its top-left corner is the origin of the desktop scene.
+ */
+static RECT desktop_area(void)
+{
+    return app.attach.target ? app.attach.bounds : app.monitors[draw_monitor()].bounds;
+}
+
+/**
+ * @brief Screen area the overlay covers in the current mode; the whiteboard always fills the monitor.
+ * @return Rectangle in virtual-desktop coordinates.
+ */
+static RECT draw_area(void)
+{
+    return app.whiteboard ? app.monitors[draw_monitor()].bounds : desktop_area();
 }
 
 /**
@@ -314,13 +340,12 @@ static bool create_overlay(void);
 static LRESULT CALLBACK overlay_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 
 /**
- * @brief Creates the overlay window on the monitor chosen for drawing.
+ * @brief Creates the overlay window over the area chosen for drawing.
  * @return true on success.
  */
 static bool create_overlay(void)
 {
-    const Monitor *monitor = &app.monitors[draw_monitor()];
-    if (!overlay_create(&app.overlay, app.instance, monitor->bounds, overlay_procedure, NULL)) {
+    if (!overlay_create(&app.overlay, app.instance, draw_area(), overlay_procedure, NULL)) {
         overlay_destroy(&app.overlay);
         return false;
     }
@@ -470,6 +495,7 @@ static void app_sync_ui(void)
     model.canRedo = scene_can_redo(active_scene());
     model.whiteboard = app.whiteboard;
     model.drawing = app.drawing;
+    model.attached = app.attach.target != NULL;
     ui_update(app.ui, &model);
 }
 
@@ -501,17 +527,16 @@ static Dirty annotation_extent(void)
 
 /**
  * @brief Surface rectangle the overlay needs: the part of the board in view on the whiteboard, the whole
- * monitor while drawing, the annotation extent otherwise.
+ * draw area while drawing, the annotation extent otherwise.
  *
- * Drawing keeps a fixed full-monitor surface: growing it during a stroke moved and reallocated the
+ * Drawing keeps a surface of the full area: growing it during a stroke moved and reallocated the
  * layered window and made pen strokes visibly stutter.
- * @return Rectangle in monitor coordinates; a single pixel when nothing is visible.
+ * @return Rectangle relative to the draw area; a single pixel when nothing is visible.
  */
 static RECT wanted_surface(void)
 {
-    const Monitor *monitor = &app.monitors[draw_monitor()];
-    RECT full = {0, 0, monitor->bounds.right - monitor->bounds.left,
-                 monitor->bounds.bottom - monitor->bounds.top};
+    RECT place = draw_area();
+    RECT full = {0, 0, place.right - place.left, place.bottom - place.top};
     if (app.whiteboard) {
         return viewport_area(&app.view, full.right, full.bottom);
     }
@@ -614,7 +639,9 @@ static void app_apply_state(void)
 {
     refresh_monitors();
     Scene *scene = active_scene();
-    bool wantVisible = app.drawing || (!app.whiteboard && scene->count > 0 && !app.drawingsHidden);
+    bool covered = app.attach.target && !app.attach.inFront;
+    bool wantVisible =
+        app.drawing || (!app.whiteboard && scene->count > 0 && !app.drawingsHidden && !covered);
     LOG("state: drawing=%d whiteboard=%d hidden=%d items=%d overlay=%d", app.drawing, app.whiteboard,
         app.drawingsHidden, scene->count, wantVisible);
     cancel_fade();
@@ -631,7 +658,7 @@ static void app_apply_state(void)
         if (!app.drawing) {
             restore_focus();
         }
-        overlay_set_bounds(&app.overlay, app.monitors[draw_monitor()].bounds);
+        overlay_set_bounds(&app.overlay, draw_area());
         app.overlay.pannable = app.whiteboard;
         if (!overlay_set_input_window(&app.overlay, two_window_mode(), app.instance) ||
             !overlay_set_surface(&app.overlay, wanted_surface())) {
@@ -646,6 +673,9 @@ static void app_apply_state(void)
         overlay_set_visible(&app.overlay, true);
         if (app.drawing) {
             focus_overlay();
+            if (app.attach.target && !app.whiteboard) {
+                app.previousForeground = app.attach.target;
+            }
         } else if (app.config.autoFadeSeconds > 0 && scene->count > 0) {
             SetTimer(app.messageWindow, TIMER_FADE_WAIT, (UINT)app.config.autoFadeSeconds * 1000, NULL);
         }
@@ -683,6 +713,19 @@ static void fade_step(void)
 }
 
 /**
+ * @brief Brings the attached window forward before drawing on it starts; does nothing on the whiteboard.
+ */
+static void prepare_attached_window(void)
+{
+    if (!app.attach.target || app.whiteboard) {
+        return;
+    }
+    attach_activate(app.attach.target);
+    attach_refresh(&app.attach);
+    app.attach.inFront = true;
+}
+
+/**
  * @brief Enters or leaves drawing mode.
  * @param drawing true to capture input.
  */
@@ -694,6 +737,7 @@ static void set_drawing(bool drawing)
     }
     if (drawing) {
         app.drawingsHidden = false;
+        prepare_attached_window();
     }
     app.drawing = drawing;
     app_apply_state();
@@ -713,6 +757,7 @@ static void toggle_drawings(void)
     if (app.drawingsHidden) {
         app.drawingsHidden = false;
         app.drawing = true;
+        prepare_attached_window();
     } else {
         controller_cancel(&app.controller);
         app_flush();
@@ -749,7 +794,166 @@ static void set_whiteboard(bool whiteboard)
     app.drawingsHidden = false;
     app.drawing = true;
     app.controller.selected = -1;
+    prepare_attached_window();
     app_apply_state();
+}
+
+/**
+ * @brief Keeps desktop drawings where they are on screen after the area they belong to changed.
+ * @param before Result of desktop_area before the change.
+ */
+static void rebase_desktop_scene(RECT before)
+{
+    RECT after = desktop_area();
+    scene_translate(&app.scenes[0], (float)(before.left - after.left), (float)(before.top - after.top));
+}
+
+/**
+ * @brief Finds the monitor that holds most of a rectangle.
+ * @param area Rectangle in virtual-desktop coordinates.
+ * @return Index into the monitor list; the current draw monitor when it is not listed.
+ */
+static int monitor_holding(RECT area)
+{
+    MONITORINFO info = {.cbSize = sizeof info};
+    if (GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &info)) {
+        for (int i = 0; i < app.monitorCount; i++) {
+            if (EqualRect(&app.monitors[i].bounds, &info.rcMonitor)) {
+                return i;
+            }
+        }
+    }
+    return draw_monitor();
+}
+
+/**
+ * @brief Goes back from the attached window to the whole monitor it is on, taking the drawings along.
+ */
+static void detach_window(void)
+{
+    controller_cancel(&app.controller);
+    app_flush();
+    refresh_monitors();
+    RECT before = desktop_area();
+    int monitor = monitor_holding(before);
+    attach_end(&app.attach);
+    LOG("detached, draw monitor %d", monitor);
+    if (monitor != draw_monitor()) {
+        app.config.drawMonitor = monitor;
+        save_config();
+    }
+    rebase_desktop_scene(before);
+    app_apply_state();
+}
+
+/**
+ * @brief Moves the overlay and its surface to the current frame of the attached window.
+ */
+static void follow_attached_window(void)
+{
+    overlay_set_bounds(&app.overlay, draw_area());
+    RECT wanted = wanted_surface();
+    RECT current = canvas_area(&app.overlay.canvas);
+    if (EqualRect(&wanted, &current)) {
+        overlay_present(&app.overlay, NULL);
+    } else if (overlay_set_surface(&app.overlay, wanted)) {
+        render_everything();
+    } else {
+        LOG("surface could not follow the attached window (error %lu)", GetLastError());
+    }
+}
+
+/**
+ * @brief Reacts to a move, a change of the active window, or the end of the attached window.
+ */
+static void handle_attach_change(void)
+{
+    app.attachPosted = false;
+    if (!app.attach.target) {
+        return;
+    }
+    RECT before = app.attach.bounds;
+    bool wasInFront = app.attach.inFront;
+    AttachStatus status = attach_refresh(&app.attach);
+    if (status == ATTACH_GONE) {
+        app.drawing = app.drawing && app.whiteboard;
+        detach_window();
+    } else if (app.whiteboard) {
+        return;
+    } else if (status == ATTACH_MINIMIZED && app.drawing) {
+        set_drawing(false);
+    } else if (!app.drawing && wasInFront != app.attach.inFront) {
+        app_apply_state();
+    } else if (app.overlayReady && !EqualRect(&before, &app.attach.bounds)) {
+        follow_attached_window();
+    }
+}
+
+/**
+ * @brief Queues one handle_attach_change for any number of window events, so that drawing code is never
+ * entered from a nested message loop.
+ */
+static void CALLBACK on_window_event(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child,
+                                     DWORD thread, DWORD time)
+{
+    (void)hook;
+    (void)child;
+    (void)thread;
+    (void)time;
+    if (!app.attachPosted && attach_event_matters(&app.attach, event, window, object)) {
+        app.attachPosted = PostMessageW(app.messageWindow, WM_APP_ATTACH, 0, 0) != 0;
+    }
+}
+
+/**
+ * @brief Attaches the overlay to a window, taking the desktop drawings along, and starts drawing on it.
+ * @param target Window to draw on.
+ */
+static void attach_window(HWND target)
+{
+    controller_cancel(&app.controller);
+    app_flush();
+    attach_activate(target);
+    Attach next;
+    if (!attach_begin(&next, target, on_window_event)) {
+        LOG("attach failed (error %lu)", GetLastError());
+        notify(L"Window not available", L"PenPane could not attach to that window. It may have been closed.");
+        return;
+    }
+    refresh_monitors();
+    RECT before = desktop_area();
+    attach_end(&app.attach);
+    app.attach = next;
+    rebase_desktop_scene(before);
+    LOG("attached at %ld,%ld", next.bounds.left, next.bounds.top);
+    app.attach.inFront = true;
+    app.whiteboard = false;
+    app.drawingsHidden = false;
+    app.drawing = true;
+    app.controller.selected = -1;
+    app_apply_state();
+}
+
+/**
+ * @brief Attaches to the active window, or detaches when attached already.
+ *
+ * While drawing, PenPane has the keyboard focus, so the window that was active before it is used.
+ */
+static void toggle_attached_window(void)
+{
+    if (app.attach.target) {
+        detach_window();
+        return;
+    }
+    HWND target = attach_candidate(GetForegroundWindow());
+    if (!target && app.drawing) {
+        target = attach_candidate(app.previousForeground);
+    }
+    if (!target) {
+        notify(L"No active window", L"Click the window you want to draw on, then attach again.");
+        return;
+    }
+    attach_window(target);
 }
 
 /**
@@ -841,7 +1045,7 @@ static bool composite_over_desktop(Canvas *export, RECT screen)
 /**
  * @brief Renders the active drawing into a canvas that covers only the exported area.
  *
- * The area is the painted extent, or the whole draw screen when "export the full screen" is on. On the
+ * The area is the painted extent, or the whole draw area when "export the full screen" is on. On the
  * desktop, "add desktop to exports" puts the drawing over a screenshot of what is behind it.
  * @param export Receives the canvas; the caller owns it on success.
  * @param local Receives the exported rectangle in the canvas' own pixels.
@@ -852,9 +1056,9 @@ static bool render_export(Canvas *export, RECT *local, bool *opaque)
 {
     Scene *scene = active_scene();
     RECT region = {0, 0, 0, 0};
-    const Monitor *monitor = &app.monitors[draw_monitor()];
-    int width = monitor->bounds.right - monitor->bounds.left;
-    int height = monitor->bounds.bottom - monitor->bounds.top;
+    RECT place = draw_area();
+    int width = place.right - place.left;
+    int height = place.bottom - place.top;
     Dirty extent = scene_extent(scene);
     if (app.whiteboard) {
         RECT shown = viewport_area(&app.view, width, height);
@@ -884,8 +1088,8 @@ static bool render_export(Canvas *export, RECT *local, bool *opaque)
     render_scene(export, scene, &region, backdrop_color());
     *opaque = app.whiteboard;
     if (!app.whiteboard && app.config.exportBackground) {
-        RECT screen = {monitor->bounds.left + region.left, monitor->bounds.top + region.top,
-                       monitor->bounds.left + region.right, monitor->bounds.top + region.bottom};
+        RECT screen = {place.left + region.left, place.top + region.top, place.left + region.right,
+                       place.top + region.bottom};
         if (composite_over_desktop(export, screen)) {
             *opaque = true;
         } else {
@@ -1052,6 +1256,9 @@ static void perform_action(Action action)
     case ACTION_TOGGLE_DRAWINGS:
         toggle_drawings();
         break;
+    case ACTION_TOGGLE_ATTACH_WINDOW:
+        toggle_attached_window();
+        break;
     case ACTION_ASK_CLEAR:
         set_dialog(PANEL_CONFIRM, true);
         break;
@@ -1117,6 +1324,7 @@ static void perform_action(Action action)
         break;
     case ACTION_TOGGLE_LASER:
         if (!app.drawing) {
+            prepare_attached_window();
             app.drawing = true;
             app_apply_state();
         }
@@ -2080,6 +2288,7 @@ static void build_tray_state(TrayState *state)
     state->autoHideUi = app.config.ui.autoHide;
     state->startWithWindows = autostart_get();
     state->learning = app.learning;
+    state->attached = app.attach.target;
 }
 
 /**
@@ -2177,7 +2386,17 @@ static void handle_tray_event(const TrayEvent *event)
     case TRAY_SET_WHITEBOARD_MODE:
         set_whiteboard(true);
         break;
+    case TRAY_ATTACH_WINDOW:
+        if (event->window == app.attach.target) {
+            detach_window();
+        } else {
+            attach_window(event->window);
+        }
+        break;
     case TRAY_SET_DRAW_MONITOR:
+        if (app.attach.target) {
+            detach_window();
+        }
         app.config.drawMonitor = event->value;
         save_config();
         controller_cancel(&app.controller);
@@ -2307,11 +2526,17 @@ static LRESULT CALLBACK message_procedure(HWND window, UINT message, WPARAM wpar
         TrayState state;
         TrayEvent event;
         build_tray_state(&state);
+        if (LOWORD(lparam) == WM_CONTEXTMENU) {
+            attach_list(&state.windows);
+        }
         if (app.tray && tray_handle_message(app.tray, lparam, &state, &event)) {
             handle_tray_event(&event);
         }
         return 0;
     }
+    case WM_APP_ATTACH:
+        handle_attach_change();
+        return 0;
     case WM_APP_ACTIVATE:
         set_drawing(!app.drawing);
         return 0;
@@ -2512,6 +2737,7 @@ int app_run(HINSTANCE instance)
     if (app.emergencyRegistered) {
         UnregisterHotKey(app.messageWindow, EMERGENCY_HOTKEY_ID);
     }
+    attach_end(&app.attach);
     destroy_overlay();
     ui_destroy(app.ui);
     hotkeys_destroy(app.hotkeys);

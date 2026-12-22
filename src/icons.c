@@ -526,6 +526,11 @@ static bool draw_icon(Pen *pen, Icon icon)
         line(pen, 14.0f, 8.0f, 11.8f, 6.0f);
         line(pen, 14.0f, 8.0f, 11.8f, 10.0f);
         break;
+    case ICON_WINDOW:
+        box(pen, 2.0f, 3.0f, 12.0f, 10.0f, 1.4f);
+        line(pen, 2.0f, 6.2f, 14.0f, 6.2f);
+        dot(pen, 4.4f, 4.6f, 0.6f);
+        break;
     case ICON_PEN:
         draw_pencil(pen);
         break;

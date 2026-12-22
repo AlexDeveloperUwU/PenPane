@@ -108,7 +108,7 @@ Because a `double` binding makes the single action wait for the window to expire
 
 ### Actions
 
-`toggle_overlay`, `toggle_mode`, `tool_select`, `tool_rectangle`, `tool_ellipse`, `tool_line`, `tool_pen`, `tool_laser`, `tool_text`, `tool_eraser`, `tool_diamond`, `tool_highlighter`, `tool_arrow`, `tool_hand`, `next_tool`, `previous_tool`, `cycle_color`, `cycle_width`, `undo`, `redo`, `clear`, `toggle_laser`, `toggle_tool_lock`, `copy_png`, `save_png`, `toggle_drawings`, `ask_clear`, `open_settings`, `emergency_exit`.
+`toggle_overlay`, `toggle_mode`, `tool_select`, `tool_rectangle`, `tool_ellipse`, `tool_line`, `tool_pen`, `tool_laser`, `tool_text`, `tool_eraser`, `tool_diamond`, `tool_highlighter`, `tool_arrow`, `tool_hand`, `next_tool`, `previous_tool`, `cycle_color`, `cycle_width`, `undo`, `redo`, `clear`, `toggle_laser`, `toggle_tool_lock`, `copy_png`, `save_png`, `toggle_drawings`, `ask_clear`, `open_settings`, `toggle_attach_window`, `emergency_exit`.
 
 Names are case-insensitive.
 

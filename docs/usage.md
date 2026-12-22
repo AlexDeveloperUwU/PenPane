@@ -9,6 +9,16 @@ Run `PenPane.exe`. It lives in the notification area. Starting it a second time 
 - **Desktop:** transparent layer over whatever is on screen. Turn drawing off and clicks pass through while annotations stay visible. Optional auto-fade clears them after a delay (`auto_fade_seconds` in the config, off by default).
 - **Whiteboard:** an opaque dark canvas that has no edges. Desktop and whiteboard drawings are kept separately. Move the board with the middle mouse button, with the left button while holding the space bar, or with the hand tool (`G`); `Home` jumps back to your drawings. Copy and save as PNG include everything on the board.
 
+## Draw on one window
+
+In desktop mode PenPane can cover one window instead of the whole screen. It is always in one place: on the desktop or on that window.
+
+- **Attach to the active window:** click the window button in the toolbar (next to the drawing button), or press a key or pen button bound to `toggle_attach_window` (tray menu > Remap buttons > "Toggle attach window").
+- **Choose a window by name:** tray menu > Draw on window.
+- **Detach:** use the same button or shortcut again, click the checked window in the tray menu, pick a draw screen, or close the window.
+
+Your drawings come along, move with the window, and stay where they are on screen when you detach. What falls outside the window is hidden, not deleted. Resizing the window does not scale them, and they do not follow scrolling. With drawing off they show only while that window is active. Minimizing the window turns drawing off; turning it on again brings the window back. The whiteboard always fills the screen.
+
 ## Tools
 
 The application starts on the select tool, so nothing is drawn until you choose a drawing tool.
