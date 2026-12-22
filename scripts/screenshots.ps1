@@ -62,7 +62,7 @@ foreach ($name in $sampleSources.Keys) {
 }
 
 $sources = @("tests\ui_preview.c") + (Get-ChildItem src -Filter *.c | Where-Object { $_.Name -ne "main.c" } | ForEach-Object { $_.FullName })
-$arguments = @("-std=c11", "-O1", "-D_WIN32_WINNT=0x0A00", "-DUNICODE", "-D_UNICODE", "-municode", "-mwindows", "-Isrc") + $sources + @("-o", "build\ui_preview.exe", "-luser32", "-lgdi32", "-lshell32", "-ladvapi32", "-lwtsapi32", "-limm32")
+$arguments = @("-std=c11", "-O1", "-D_WIN32_WINNT=0x0A00", "-DUNICODE", "-D_UNICODE", "-DPENPANE_UI_DUMP", "-municode", "-mwindows", "-Isrc") + $sources + @("-o", "build\ui_preview.exe", "-luser32", "-lgdi32", "-lshell32", "-ladvapi32", "-lwtsapi32", "-limm32")
 & "$Toolchain\bin\clang.exe" @arguments
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
