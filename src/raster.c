@@ -434,6 +434,111 @@ void mask_add_capsule(Mask *mask, Point from, Point to, float radiusFrom, float 
     }
 }
 
+/** @brief Part of a pixel row between two polygon edges, relative to the mask. */
+typedef struct Span {
+    float from;
+    float to;
+} Span;
+
+/**
+ * @brief Finds where a horizontal line crosses a polygon.
+ * @param points Polygon corners.
+ * @param count Number of corners.
+ * @param y Height of the line.
+ * @param crossings Receives the x positions in ascending order; needs room for count values.
+ * @return Number of crossings.
+ */
+static int polygon_crossings(const Point *points, int count, float y, float *crossings)
+{
+    int found = 0;
+    for (int i = 0; i < count; i++) {
+        Point a = points[i];
+        Point b = points[i + 1 < count ? i + 1 : 0];
+        if ((a.y <= y) == (b.y <= y)) {
+            continue;
+        }
+        float value = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
+        int j = found++;
+        for (; j > 0 && crossings[j - 1] > value; j--) {
+            crossings[j] = crossings[j - 1];
+        }
+        crossings[j] = value;
+    }
+    return found;
+}
+
+/**
+ * @brief Adds the length of a span to every pixel it covers, except those in a range known to be full.
+ * @param accumulator Covered length per pixel.
+ * @param width Number of pixels.
+ * @param span Span, already limited to the mask.
+ * @param fullFrom First pixel to leave out.
+ * @param fullTo One past the last pixel to leave out.
+ */
+static void accumulate_span(float *accumulator, int width, Span span, int fullFrom, int fullTo)
+{
+    int first = (int)span.from;
+    int last = (int)span.to;
+    if (first == last) {
+        accumulator[first] += span.to - span.from;
+        return;
+    }
+    accumulator[first] += (float)(first + 1) - span.from;
+    for (int x = first + 1; x < last; x++) {
+        if (x == fullFrom && fullTo > fullFrom) {
+            x = fullTo - 1;
+            continue;
+        }
+        accumulator[x] += 1.0f;
+    }
+    if (last < width) {
+        accumulator[last] += span.to - (float)last;
+    }
+}
+
+/**
+ * @brief Adds one row of a polygon to a mask.
+ * @param row First pixel of the row.
+ * @param width Number of pixels.
+ * @param spans Spans of all subsample lines.
+ * @param spanCount Number of spans.
+ * @param simple true when every subsample line has exactly one span, so that the pixels inside all of them
+ * are full.
+ * @param accumulator Scratch of width zeros; zeros again on return.
+ */
+static void add_polygon_row(uint8_t *row, int width, const Span *spans, int spanCount, bool simple,
+                            float *accumulator)
+{
+    int left = width;
+    int right = 0;
+    int fullFrom = 0;
+    int fullTo = simple ? width : 0;
+    for (int i = 0; i < spanCount; i++) {
+        int first = (int)spans[i].from;
+        int last = (int)spans[i].to;
+        left = first < left ? first : left;
+        right = last + 1 > right ? last + 1 : right;
+        fullFrom = first + 1 > fullFrom ? first + 1 : fullFrom;
+        fullTo = last < fullTo ? last : fullTo;
+    }
+    right = right > width ? width : right;
+    fullTo = fullTo < fullFrom ? fullFrom : fullTo;
+    for (int i = 0; i < spanCount; i++) {
+        accumulate_span(accumulator, width, spans[i], fullFrom, fullTo);
+    }
+    for (int x = left; x < right; x++) {
+        if (x == fullFrom && fullTo > fullFrom) {
+            memset(row + fullFrom, 255, (size_t)(fullTo - fullFrom));
+            x = fullTo - 1;
+            continue;
+        }
+        float cover = accumulator[x] / (float)POLYGON_SUBSAMPLES;
+        uint8_t value = (uint8_t)(clamp_unit(cover) * 255.0f + 0.5f);
+        row[x] = value > row[x] ? value : row[x];
+        accumulator[x] = 0.0f;
+    }
+}
+
 void mask_add_polygon_fill(Mask *mask, const Point *points, int count)
 {
     if (count < 3 || mask->width <= 0) {
@@ -451,66 +556,31 @@ void mask_add_polygon_fill(Mask *mask, const Point *points, int count)
     bottom = bottom > mask->y + mask->height ? mask->y + mask->height : bottom;
     float *accumulator = calloc((size_t)mask->width, sizeof(float));
     float *crossings = malloc((size_t)count * sizeof(float));
-    if (!accumulator || !crossings) {
-        free(accumulator);
-        free(crossings);
-        return;
-    }
-    for (int y = top; y < bottom; y++) {
-        memset(accumulator, 0, (size_t)mask->width * sizeof(float));
+    Span *spans = malloc((size_t)count * POLYGON_SUBSAMPLES * sizeof(Span));
+    for (int y = top; accumulator && crossings && spans && y < bottom; y++) {
+        int spanCount = 0;
+        bool simple = true;
         for (int sub = 0; sub < POLYGON_SUBSAMPLES; sub++) {
             float sampleY = (float)y + ((float)sub + 0.5f) / (float)POLYGON_SUBSAMPLES;
-            int found = 0;
-            for (int i = 0; i < count; i++) {
-                Point a = points[i];
-                Point b = points[(i + 1) % count];
-                if ((a.y <= sampleY) != (b.y <= sampleY)) {
-                    crossings[found++] = a.x + (sampleY - a.y) / (b.y - a.y) * (b.x - a.x);
-                }
-            }
-            for (int i = 1; i < found; i++) {
-                float value = crossings[i];
-                int j = i - 1;
-                while (j >= 0 && crossings[j] > value) {
-                    crossings[j + 1] = crossings[j];
-                    j--;
-                }
-                crossings[j + 1] = value;
-            }
+            int found = polygon_crossings(points, count, sampleY, crossings);
+            int before = spanCount;
             for (int i = 0; i + 1 < found; i += 2) {
-                float x0 = crossings[i] - (float)mask->x;
-                float x1 = crossings[i + 1] - (float)mask->x;
-                x0 = x0 < 0.0f ? 0.0f : x0;
-                x1 = x1 > (float)mask->width ? (float)mask->width : x1;
-                if (x1 <= x0) {
-                    continue;
-                }
-                int first = (int)floorf(x0);
-                int last = (int)floorf(x1);
-                if (first == last) {
-                    accumulator[first] += x1 - x0;
-                    continue;
-                }
-                accumulator[first] += (float)(first + 1) - x0;
-                for (int x = first + 1; x < last; x++) {
-                    accumulator[x] += 1.0f;
-                }
-                if (last < mask->width) {
-                    accumulator[last] += x1 - (float)last;
+                float from = crossings[i] - (float)mask->x;
+                float to = crossings[i + 1] - (float)mask->x;
+                from = from < 0.0f ? 0.0f : from;
+                to = to > (float)mask->width ? (float)mask->width : to;
+                if (to > from) {
+                    spans[spanCount++] = (Span){from, to};
                 }
             }
+            simple = simple && spanCount == before + 1;
         }
-        uint8_t *row = mask->coverage + (size_t)(y - mask->y) * mask->width;
-        for (int x = 0; x < mask->width; x++) {
-            float cover = accumulator[x] / (float)POLYGON_SUBSAMPLES;
-            uint8_t value = (uint8_t)(clamp_unit(cover) * 255.0f + 0.5f);
-            if (value > row[x]) {
-                row[x] = value;
-            }
-        }
+        add_polygon_row(mask->coverage + (size_t)(y - mask->y) * mask->width, mask->width, spans, spanCount,
+                        simple, accumulator);
     }
     free(accumulator);
     free(crossings);
+    free(spans);
 }
 
 void mask_add_ellipse_fill(Mask *mask, Point center, float radiusX, float radiusY)

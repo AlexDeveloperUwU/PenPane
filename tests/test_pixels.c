@@ -201,12 +201,80 @@ static void test_blend_matches_reference(void)
     canvas_destroy(&canvas);
 }
 
+/**
+ * @brief Coverage of one pixel row of a polygon, summed over four lines per row straight from the definition.
+ */
+static void polygon_reference(uint8_t *row, int left, int width, int y, const Point *points, int count)
+{
+    static float covered[SIDE];
+    memset(covered, 0, sizeof covered);
+    for (int sub = 0; sub < 4; sub++) {
+        float line = (float)y + ((float)sub + 0.5f) / 4.0f;
+        float crossings[16];
+        int found = 0;
+        for (int i = 0; i < count; i++) {
+            Point a = points[i];
+            Point b = points[(i + 1) % count];
+            if ((a.y <= line) != (b.y <= line)) {
+                crossings[found++] = a.x + (line - a.y) / (b.y - a.y) * (b.x - a.x);
+            }
+        }
+        for (int i = 0; i < found; i++) {
+            for (int j = i + 1; j < found; j++) {
+                if (crossings[j] < crossings[i]) {
+                    float swap = crossings[i];
+                    crossings[i] = crossings[j];
+                    crossings[j] = swap;
+                }
+            }
+        }
+        for (int i = 0; i + 1 < found; i += 2) {
+            float from = fmaxf(crossings[i] - (float)left, 0.0f);
+            float to = fminf(crossings[i + 1] - (float)left, (float)width);
+            for (int x = 0; x < width && to > from; x++) {
+                float start = from > (float)x ? from : (float)x;
+                float end = to < (float)(x + 1) ? to : (float)(x + 1);
+                covered[x] += end > start ? end - start : 0.0f;
+            }
+        }
+    }
+    for (int x = 0; x < width; x++) {
+        row[x] = (uint8_t)(fminf(covered[x] / 4.0f, 1.0f) * 255.0f + 0.5f);
+    }
+}
+
+/**
+ * @brief Convex, concave and self-crossing polygons, some partly outside the mask, match the reference.
+ */
+static void test_polygons_match_reference(void)
+{
+    uint32_t seed = 5;
+    for (int round = 0; round < 600; round++) {
+        Point points[9];
+        int count = 3 + round % 7;
+        for (int i = 0; i < count; i++) {
+            points[i] = (Point){(float)next_random(&seed, 2400) / 10.0f - 60.0f,
+                                (float)next_random(&seed, 2400) / 10.0f - 30.0f};
+        }
+        Mask mask;
+        assert(mask_create(&mask, -20, 10, SIDE, SIDE));
+        mask_add_polygon_fill(&mask, points, count);
+        for (int y = 0; y < SIDE; y++) {
+            uint8_t expected[SIDE];
+            polygon_reference(expected, mask.x, SIDE, y + mask.y, points, count);
+            assert(memcmp(expected, mask.coverage + y * SIDE, SIDE) == 0);
+        }
+        mask_destroy(&mask);
+    }
+}
+
 int main(void)
 {
     test_capsules_match_reference();
     test_ink_stays_in_bounds();
     test_clipped_stroke_matches_full();
     test_blend_matches_reference();
+    test_polygons_match_reference();
     printf("pixel tests passed\n");
     return 0;
 }
