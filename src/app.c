@@ -2181,6 +2181,8 @@ static void handle_pointer(int phase, POINT screen, float pressure, bool contact
             return;
         }
         controller_pointer_move(&app.controller, &sample, contact && app.pointerDown);
+        app_flush();
+        return;
     } else {
         end_empty_press();
         if (app.pointerDown) {

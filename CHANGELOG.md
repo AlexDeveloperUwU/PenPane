@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - Translucent and highlighter strokes stay fluid however long they get: each move repaints the end of the stroke instead of all of it.
 - The eraser rules out drawings that are far away before looking at their outline.
 - Drawing with the laser no longer returns and requests its work memory again on every move.
+- Moving the pointer while drawing no longer recomputes the panels, which cannot change until the button is released.
 
 ### Fixed
 
