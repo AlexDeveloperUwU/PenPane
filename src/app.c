@@ -2144,7 +2144,8 @@ static bool supersede_stale_pointer(bool isPress)
 }
 
 /**
- * @brief Handles a press, move or release from either pointer messages or the mouse.
+ * @brief Handles a press, move or release from either pointer messages or the mouse; a move leaves the panels
+ * alone, because nothing they show can change before the release.
  * @param phase 0 down, 1 move, 2 up.
  * @param screen Screen coordinates.
  * @param pressure Pressure or negative when unknown.

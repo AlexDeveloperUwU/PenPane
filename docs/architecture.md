@@ -6,7 +6,7 @@ PenPane is a single native executable written in C11 against Win32. There is no 
 
 | Layer | Modules | Responsibility |
 |---|---|---|
-| Pixels | `canvas`, `raster`, `mask_scratch`, `text`, `png` | Premultiplied DIB surface, anti-aliased shapes through signed distance fields, one reusable coverage buffer, GDI text turned into coverage masks, uncompressed PNG encoder |
+| Pixels | `canvas`, `raster`, `mask_scratch`, `text`, `png` | Premultiplied DIB surface, anti-aliased shapes through signed distance fields, one reusable coverage buffer, GDI text turned into coverage masks, PNG encoder with run-length compression that takes the image row by row |
 | Model | `element`, `scene`, `style`, `geometry`, `grow` | Editable elements, ordered scene, unlimited undo and redo as grouped operations, palettes, rectangles and dirty regions, array growth helper |
 | Behavior | `controller`, `pen`, `hittest`, `trail`, `tool` | Pointer and keyboard interaction for every tool, freehand model, hit testing, fading laser and eraser trails |
 | Drawing | `render` | Draws elements, selection decoration, text caret, clipped to a rectangle |
