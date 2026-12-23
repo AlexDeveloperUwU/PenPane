@@ -127,7 +127,7 @@ static void test_ink_stays_in_bounds(void)
         }
         Mask mask;
         assert(mask_create(&mask, -SIDE, -SIDE, 3 * SIDE, 3 * SIDE));
-        pen_emit(&stroke, 0, sink_mask, &mask);
+        pen_emit(&stroke, 0, NULL, sink_mask, &mask);
         RECT bounds = element_ink_bounds(&stroke);
         for (int y = 0; y < mask.height; y++) {
             for (int x = 0; x < mask.width; x++) {
@@ -140,10 +140,35 @@ static void test_ink_stays_in_bounds(void)
     }
 }
 
+/**
+ * @brief Leaving out the groups away from a rectangle does not change the pixels inside it.
+ */
+static void test_clipped_stroke_matches_full(void)
+{
+    uint32_t seed = 3;
+    for (int round = 0; round < 300; round++) {
+        Element stroke = random_stroke(&seed, 2 + round % 40);
+        int left = next_random(&seed, SIDE);
+        int top = next_random(&seed, SIDE);
+        RECT clip = {left, top, left + 1 + next_random(&seed, 60), top + 1 + next_random(&seed, 60)};
+        Mask full;
+        Mask clipped;
+        assert(mask_create(&full, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
+        assert(mask_create(&clipped, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
+        pen_emit(&stroke, 0, NULL, sink_mask, &full);
+        pen_emit(&stroke, 0, &clip, sink_mask, &clipped);
+        assert(memcmp(full.coverage, clipped.coverage, (size_t)full.width * full.height) == 0);
+        mask_destroy(&full);
+        mask_destroy(&clipped);
+        element_free(&stroke);
+    }
+}
+
 int main(void)
 {
     test_capsules_match_reference();
     test_ink_stays_in_bounds();
+    test_clipped_stroke_matches_full();
     printf("pixel tests passed\n");
     return 0;
 }

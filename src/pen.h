@@ -87,12 +87,14 @@ float pen_radius(float width, float pressure);
 float pen_reach(const Element *element);
 
 /**
- * @brief Emits the segments of a stroke starting at a point group.
+ * @brief Emits the segments of a stroke starting at a point group, leaving out groups that cannot color a
+ * pixel of the clip rectangle.
  * @param element Pen element.
  * @param firstGroup Index of the first point group to emit; 0 emits the whole stroke.
+ * @param clip Rectangle being drawn, or NULL to emit every group.
  * @param sink Receives segments.
  * @param user Opaque pointer forwarded to the sink.
  */
-void pen_emit(const Element *element, int firstGroup, PenSegmentSink sink, void *user);
+void pen_emit(const Element *element, int firstGroup, const RECT *clip, PenSegmentSink sink, void *user);
 
 #endif

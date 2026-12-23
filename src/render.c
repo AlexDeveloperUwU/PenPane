@@ -370,7 +370,7 @@ static void render_pen(Canvas *canvas, const Element *element, RECT area)
         return;
     }
     MaskSink sink = {&mask};
-    pen_emit(element, 0, sink_capsule, &sink);
+    pen_emit(element, 0, &area, sink_capsule, &sink);
     mask_blend(canvas, &mask, with_opacity(element->style.stroke, element));
 }
 
@@ -473,11 +473,10 @@ void render_scene(Canvas *canvas, const Scene *scene, const RECT *clip, Color ba
     }
 }
 
-RECT render_pen_tail(Canvas *canvas, const Element *element, int firstGroup, const RECT *clip)
+RECT render_pen_tail_bounds(const Element *element, int firstGroup)
 {
     int count = element->pointCount;
-    int first = firstGroup < 0 ? 0 : firstGroup;
-    int from = first > 0 ? first - 1 : 0;
+    int from = firstGroup > 0 ? firstGroup - 1 : 0;
     FloatRect box = {1e9f, 1e9f, -1e9f, -1e9f};
     for (int i = from; i < count; i++) {
         const PenPoint *p = &element->points[i];
@@ -486,11 +485,12 @@ RECT render_pen_tail(Canvas *canvas, const Element *element, int firstGroup, con
         box.top = p->y < box.top ? p->y : box.top;
         box.bottom = p->y > box.bottom ? p->y : box.bottom;
     }
-    RECT touched = {0, 0, 0, 0};
-    if (count == 0) {
-        return touched;
-    }
-    touched = rect_from_float(box, pen_reach(element));
+    return count == 0 ? (RECT){0, 0, 0, 0} : rect_from_float(box, pen_reach(element));
+}
+
+RECT render_pen_tail(Canvas *canvas, const Element *element, int firstGroup, const RECT *clip)
+{
+    RECT touched = render_pen_tail_bounds(element, firstGroup);
     RECT area;
     RECT canvasRect = canvas_area(canvas);
     if (!rect_intersect(touched, *clip, &area) || !rect_intersect(area, canvasRect, &area)) {
@@ -501,7 +501,7 @@ RECT render_pen_tail(Canvas *canvas, const Element *element, int firstGroup, con
         return touched;
     }
     MaskSink sink = {&mask};
-    pen_emit(element, first > 0 ? first - 1 : 0, sink_capsule, &sink);
+    pen_emit(element, firstGroup > 0 ? firstGroup - 1 : 0, &area, sink_capsule, &sink);
     mask_blend(canvas, &mask, with_opacity(element->style.stroke, element));
     return touched;
 }

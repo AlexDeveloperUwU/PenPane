@@ -277,17 +277,15 @@ static void flush_pen_draft(Controller *controller)
     RECT everything = canvas_area(controller->canvas);
     bool opaque =
         draft->style.opacity >= 0.999f && (draft->style.stroke >> 24) == 0xFF && !draft->style.highlighter;
+    int firstGroup = controller->penGroup > 0 ? controller->penGroup - 1 : 0;
     if (opaque) {
-        int firstGroup = controller->penGroup > 0 ? controller->penGroup - 1 : 0;
         RECT touched = render_pen_tail(controller->canvas, draft, firstGroup, &everything);
         dirty_add(&controller->direct, touched);
-        controller->penGroup = draft->pointCount - 1;
-        controller->draftBounds = element_ink_bounds(draft);
     } else {
-        repaint_add(controller, controller->draftBounds);
-        controller->draftBounds = element_ink_bounds(draft);
-        repaint_add(controller, controller->draftBounds);
+        repaint_add(controller, render_pen_tail_bounds(draft, firstGroup));
     }
+    controller->penGroup = draft->pointCount - 1;
+    controller->draftBounds = element_ink_bounds(draft);
 }
 
 /**

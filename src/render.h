@@ -30,6 +30,14 @@ void render_element(Canvas *canvas, const Element *element, const RECT *clip);
 void render_scene(Canvas *canvas, const Scene *scene, const RECT *clip, Color backdrop);
 
 /**
+ * @brief Region changed by the point groups from firstGroup on.
+ * @param element Pen element.
+ * @param firstGroup First point group that changed.
+ * @return Pixel rectangle, empty for a stroke without points.
+ */
+RECT render_pen_tail_bounds(const Element *element, int firstGroup);
+
+/**
  * @brief Draws the newest part of a pen stroke directly on the canvas without clearing.
  * @param canvas Target canvas.
  * @param element Pen element being drawn.

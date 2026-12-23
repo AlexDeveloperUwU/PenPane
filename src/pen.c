@@ -150,7 +150,28 @@ static void emit_curve(PenPoint start, PenPoint control, PenPoint end, float wid
     }
 }
 
-void pen_emit(const Element *element, int firstGroup, PenSegmentSink sink, void *user)
+/**
+ * @brief Tells whether a point group can color a pixel of a rectangle.
+ * @param element Pen element.
+ * @param group Group index; its curve stays inside the box of the point and its two neighbors.
+ * @param clip Rectangle being drawn.
+ * @param reach Result of pen_reach for the element.
+ * @return false when the group lies entirely outside.
+ */
+static bool group_touches(const Element *element, int group, const RECT *clip, float reach)
+{
+    const PenPoint *a = &element->points[group > 0 ? group - 1 : 0];
+    const PenPoint *b = &element->points[group];
+    const PenPoint *c = &element->points[group + 1 < element->pointCount ? group + 1 : group];
+    float left = (float)clip->left - reach;
+    float right = (float)clip->right + reach;
+    float top = (float)clip->top - reach;
+    float bottom = (float)clip->bottom + reach;
+    return !((a->x < left && b->x < left && c->x < left) || (a->x > right && b->x > right && c->x > right) ||
+             (a->y < top && b->y < top && c->y < top) || (a->y > bottom && b->y > bottom && c->y > bottom));
+}
+
+void pen_emit(const Element *element, int firstGroup, const RECT *clip, PenSegmentSink sink, void *user)
 {
     int count = element->pointCount;
     float width = element->style.width;
@@ -164,7 +185,11 @@ void pen_emit(const Element *element, int firstGroup, PenSegmentSink sink, void 
         sink(user, at, at, radius, radius);
         return;
     }
+    float reach = pen_reach(element);
     for (int group = firstGroup < 0 ? 0 : firstGroup; group < count; group++) {
+        if (clip && !group_touches(element, group, clip, reach)) {
+            continue;
+        }
         if (group == 0) {
             PenPoint end = midpoint(p[0], p[1]);
             emit_curve(p[0], midpoint(p[0], end), end, width, sink, user);

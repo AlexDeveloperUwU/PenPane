@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../src/controller.h"
+#include "../src/render.h"
 
 #define CANVAS_WIDTH 800
 #define CANVAS_HEIGHT 600
@@ -542,11 +543,52 @@ static void test_style_drag_is_one_undo_step(void)
 }
 
 /**
+ * @brief A translucent stroke repainted piece by piece looks the same as one painted at once, and a move only
+ * repaints near its end.
+ */
+static void test_translucent_stroke_repaints_tail(void)
+{
+    Fixture fixture;
+    fixture_init(&fixture);
+    Canvas whole;
+    assert(canvas_create(&whole, CANVAS_WIDTH, CANVAS_HEIGHT));
+    RECT all = canvas_area(&whole);
+    draw_rectangle(&fixture, 150, 150, 600, 400);
+    render_scene(&fixture.canvas, &fixture.scene, &all, 0);
+    Dirty repaint;
+    Dirty direct;
+    controller_take_dirty(&fixture.controller, &repaint, &direct);
+    controller_set_tool(&fixture.controller, TOOL_HIGHLIGHTER);
+    PointerSample sample = sample_at(&fixture, 400, 300, false);
+    controller_pointer_down(&fixture.controller, &sample);
+    for (int i = 0; i < 200; i++) {
+        controller_take_dirty(&fixture.controller, &repaint, &direct);
+        assert(direct.empty && !repaint.empty);
+        assert(i < 2 || repaint.rect.right - repaint.rect.left < 160);
+        render_scene(&fixture.canvas, &fixture.scene, &repaint.rect, 0);
+        controller_draw_overlays(&fixture.controller, &fixture.canvas, &repaint.rect, 0);
+        float angle = (float)i * 0.05f;
+        float radius = 100.0f + 60.0f * sinf((float)i * 0.13f);
+        sample = sample_at(&fixture, 400 + radius * cosf(angle), 300 + radius * sinf(angle), false);
+        controller_pointer_move(&fixture.controller, &sample, true);
+    }
+    controller_take_dirty(&fixture.controller, &repaint, &direct);
+    render_scene(&fixture.canvas, &fixture.scene, &repaint.rect, 0);
+    controller_draw_overlays(&fixture.controller, &fixture.canvas, &repaint.rect, 0);
+    render_scene(&whole, &fixture.scene, &all, 0);
+    controller_draw_overlays(&fixture.controller, &whole, &all, 0);
+    assert(memcmp(whole.pixels, fixture.canvas.pixels, sizeof(uint32_t) * CANVAS_WIDTH * CANVAS_HEIGHT) == 0);
+    canvas_destroy(&whole);
+    fixture_destroy(&fixture);
+}
+
+/**
  * @brief Entry point.
  * @return 0 when every test passes.
  */
 int main(void)
 {
+    test_translucent_stroke_repaints_tail();
     test_tool_change_mid_text_leaves_no_stale_flag();
     test_backspace_removes_surrogate_pair();
     test_style_drag_is_one_undo_step();
