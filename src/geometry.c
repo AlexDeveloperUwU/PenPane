@@ -3,10 +3,62 @@
 
 #include <math.h>
 
+#define DIRTY_WORTH_FACTOR 3
+#define DIRTY_WORTH_DIVISOR 4
+
 void dirty_reset(Dirty *dirty)
 {
     dirty->empty = true;
+    dirty->partCount = 0;
     dirty->rect = (RECT){0, 0, 0, 0};
+}
+
+/**
+ * @brief Returns the smallest rectangle around two others.
+ */
+static RECT rect_union(RECT a, RECT b)
+{
+    a.left = a.left < b.left ? a.left : b.left;
+    a.top = a.top < b.top ? a.top : b.top;
+    a.right = a.right > b.right ? a.right : b.right;
+    a.bottom = a.bottom > b.bottom ? a.bottom : b.bottom;
+    return a;
+}
+
+/**
+ * @brief Returns the number of pixels in a rectangle.
+ */
+static long long rect_area(RECT rect)
+{
+    return (long long)(rect.right - rect.left) * (rect.bottom - rect.top);
+}
+
+/**
+ * @brief Adds a rectangle to the parts, merging it with others while that repaints no more pixels, and with
+ * the cheapest one when all parts are taken.
+ * @param dirty Region to grow.
+ * @param rect Rectangle that is not empty.
+ */
+static void add_part(Dirty *dirty, RECT rect)
+{
+    for (;;) {
+        int best = -1;
+        long long bestGrowth = 0;
+        for (int i = 0; i < dirty->partCount; i++) {
+            RECT merged = rect_union(dirty->parts[i], rect);
+            long long growth = rect_area(merged) - rect_area(dirty->parts[i]) - rect_area(rect);
+            if (best < 0 || growth < bestGrowth) {
+                best = i;
+                bestGrowth = growth;
+            }
+        }
+        if (best < 0 || (bestGrowth > 0 && dirty->partCount < DIRTY_PARTS)) {
+            dirty->parts[dirty->partCount++] = rect;
+            return;
+        }
+        rect = rect_union(dirty->parts[best], rect);
+        dirty->parts[best] = dirty->parts[--dirty->partCount];
+    }
 }
 
 void dirty_add(Dirty *dirty, RECT rect)
@@ -14,15 +66,21 @@ void dirty_add(Dirty *dirty, RECT rect)
     if (rect.right <= rect.left || rect.bottom <= rect.top) {
         return;
     }
-    if (dirty->empty) {
-        dirty->rect = rect;
-        dirty->empty = false;
-        return;
+    dirty->rect = dirty->empty ? rect : rect_union(dirty->rect, rect);
+    dirty->empty = false;
+    add_part(dirty, rect);
+}
+
+void dirty_simplify(Dirty *dirty)
+{
+    long long area = 0;
+    for (int i = 0; i < dirty->partCount; i++) {
+        area += rect_area(dirty->parts[i]);
     }
-    dirty->rect.left = dirty->rect.left < rect.left ? dirty->rect.left : rect.left;
-    dirty->rect.top = dirty->rect.top < rect.top ? dirty->rect.top : rect.top;
-    dirty->rect.right = dirty->rect.right > rect.right ? dirty->rect.right : rect.right;
-    dirty->rect.bottom = dirty->rect.bottom > rect.bottom ? dirty->rect.bottom : rect.bottom;
+    if (dirty->partCount > 1 && area * DIRTY_WORTH_DIVISOR > rect_area(dirty->rect) * DIRTY_WORTH_FACTOR) {
+        dirty->parts[0] = dirty->rect;
+        dirty->partCount = 1;
+    }
 }
 
 bool rect_intersect(RECT a, RECT b, RECT *result)

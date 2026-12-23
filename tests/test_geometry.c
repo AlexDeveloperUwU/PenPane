@@ -81,8 +81,60 @@ static void test_grow(void)
     free(values);
 }
 
+/**
+ * @brief The parts of a dirty region cover every rectangle that was added, also after simplifying, and far
+ * apart changes stay separate.
+ */
+static void test_dirty_parts(void)
+{
+    Dirty dirty;
+    dirty_reset(&dirty);
+    dirty_add(&dirty, (RECT){0, 0, 10, 10});
+    dirty_add(&dirty, (RECT){1000, 1000, 1010, 1010});
+    dirty_add(&dirty, (RECT){2, 2, 8, 8});
+    dirty_simplify(&dirty);
+    assert(dirty.partCount == 2);
+    dirty_add(&dirty, (RECT){0, 0, 1010, 1000});
+    dirty_simplify(&dirty);
+    assert(dirty.partCount == 1 && dirty.parts[0].right == 1010 && dirty.parts[0].bottom == 1010);
+
+    unsigned seed = 1;
+    for (int round = 0; round < 500; round++) {
+        RECT added[20];
+        int count = 1 + round % 20;
+        dirty_reset(&dirty);
+        for (int i = 0; i < count; i++) {
+            int values[4];
+            for (int k = 0; k < 4; k++) {
+                seed = seed * 1103515245u + 12345u;
+                values[k] = (int)((seed >> 16) % 60);
+            }
+            added[i] =
+                (RECT){values[0], values[1], values[0] + 1 + values[2] / 4, values[1] + 1 + values[3] / 4};
+            dirty_add(&dirty, added[i]);
+        }
+        if (round % 2 == 0) {
+            dirty_simplify(&dirty);
+        }
+        assert(dirty.partCount >= 1 && dirty.partCount <= DIRTY_PARTS);
+        for (int i = 0; i < count; i++) {
+            for (int y = added[i].top; y < added[i].bottom; y++) {
+                for (int x = added[i].left; x < added[i].right; x++) {
+                    bool covered = false;
+                    for (int part = 0; part < dirty.partCount; part++) {
+                        RECT area = dirty.parts[part];
+                        covered |= x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+                    }
+                    assert(covered);
+                }
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    test_dirty_parts();
     test_intersect();
     test_dirty();
     test_rect_conversions();

@@ -863,10 +863,11 @@ void controller_take_dirty(Controller *controller, Dirty *repaint, Dirty *direct
     if (controller->scene) {
         Dirty sceneDirty;
         scene_take_dirty(controller->scene, &sceneDirty);
-        if (!sceneDirty.empty) {
-            repaint_add(controller, sceneDirty.rect);
+        for (int i = 0; i < sceneDirty.partCount; i++) {
+            repaint_add(controller, sceneDirty.parts[i]);
         }
     }
+    dirty_simplify(&controller->repaint);
     *repaint = controller->repaint;
     *direct = controller->direct;
     dirty_reset(&controller->repaint);

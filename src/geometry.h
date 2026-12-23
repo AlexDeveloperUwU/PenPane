@@ -22,9 +22,15 @@ typedef struct FloatRect {
     float bottom;
 } FloatRect;
 
-/** @brief Union of changed rectangles awaiting repaint. */
+#define DIRTY_PARTS 8
+
+/** @brief Changed rectangles awaiting repaint. */
 typedef struct Dirty {
+    /** @brief Union of everything added. */
     RECT rect;
+    /** @brief A few rectangles that cover everything added; far apart changes stay separate. */
+    RECT parts[DIRTY_PARTS];
+    int partCount;
     bool empty;
 } Dirty;
 
@@ -40,6 +46,13 @@ void dirty_reset(Dirty *dirty);
  * @param rect Rectangle to include; ignored when empty.
  */
 void dirty_add(Dirty *dirty, RECT rect);
+
+/**
+ * @brief Turns the parts into their union unless they are clearly smaller, as what lies in two parts is
+ * painted twice.
+ * @param dirty Region to simplify.
+ */
+void dirty_simplify(Dirty *dirty);
 
 /**
  * @brief Intersects two rectangles.

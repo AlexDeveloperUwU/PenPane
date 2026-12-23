@@ -637,9 +637,11 @@ static void app_flush(void)
     Dirty total;
     dirty_reset(&total);
     RECT region;
-    if (!repaint.empty && rect_intersect(repaint.rect, surface, &region)) {
-        render_region(&region);
-        dirty_add(&total, region);
+    for (int i = 0; i < repaint.partCount; i++) {
+        if (rect_intersect(repaint.parts[i], surface, &region)) {
+            render_region(&region);
+            dirty_add(&total, region);
+        }
     }
     if (!direct.empty && rect_intersect(direct.rect, surface, &region)) {
         dirty_add(&total, region);
