@@ -162,7 +162,7 @@ bool scene_add(Scene *scene, Element *element)
         element_free(&operation.after);
         return false;
     }
-    scene_mark_dirty(scene, element_bounds(element));
+    scene_mark_dirty(scene, element_ink_bounds(element));
     memset(element, 0, sizeof *element);
     return true;
 }
@@ -171,7 +171,7 @@ void scene_remove(Scene *scene, int index)
 {
     Op operation = {OP_REMOVE, index, scene->items[index], {0}};
     operation.before.erasing = false;
-    scene_mark_dirty(scene, element_bounds(&scene->items[index]));
+    scene_mark_dirty(scene, element_ink_bounds(&scene->items[index]));
     bool recorded = step_push(&scene->pending, &operation);
     if (!recorded) {
         element_free(&scene->items[index]);
@@ -273,18 +273,18 @@ static bool step_apply(Scene *scene, const Step *step, bool undoing)
                 element_free(&copy);
                 complete = false;
             } else {
-                scene_mark_dirty(scene, element_bounds(&copy));
+                scene_mark_dirty(scene, element_ink_bounds(&copy));
             }
         } else if (remove && operation->index < scene->count) {
-            scene_mark_dirty(scene, element_bounds(&scene->items[operation->index]));
+            scene_mark_dirty(scene, element_ink_bounds(&scene->items[operation->index]));
             element_free(&scene->items[operation->index]);
             items_erase(scene, operation->index);
         } else if (kind == OP_REPLACE && operation->index < scene->count) {
             Element copy;
             const Element *source = undoing ? &operation->before : &operation->after;
             if (element_copy(&copy, source)) {
-                scene_mark_dirty(scene, element_bounds(&scene->items[operation->index]));
-                scene_mark_dirty(scene, element_bounds(&copy));
+                scene_mark_dirty(scene, element_ink_bounds(&scene->items[operation->index]));
+                scene_mark_dirty(scene, element_ink_bounds(&copy));
                 element_free(&scene->items[operation->index]);
                 scene->items[operation->index] = copy;
             } else {

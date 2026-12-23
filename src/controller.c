@@ -88,7 +88,7 @@ static void unmark_erasing(Controller *controller)
         Element *element = &controller->scene->items[i];
         if (element->erasing) {
             element->erasing = false;
-            scene_mark_dirty(controller->scene, element_bounds(element));
+            scene_mark_dirty(controller->scene, element_ink_bounds(element));
         }
     }
 }
@@ -106,10 +106,10 @@ static bool replace_with_copy(Scene *scene, Element *item, const Element *source
     if (!element_copy(&copy, source)) {
         return false;
     }
-    scene_mark_dirty(scene, element_bounds(item));
+    scene_mark_dirty(scene, element_ink_bounds(item));
     element_free(item);
     *item = copy;
-    scene_mark_dirty(scene, element_bounds(item));
+    scene_mark_dirty(scene, element_ink_bounds(item));
     return true;
 }
 
@@ -263,7 +263,7 @@ static bool begin_draft(Controller *controller, const PointerSample *sample)
             return false;
         }
     }
-    controller->draftBounds = element_bounds(&controller->draft);
+    controller->draftBounds = element_ink_bounds(&controller->draft);
     return true;
 }
 
@@ -282,10 +282,10 @@ static void flush_pen_draft(Controller *controller)
         RECT touched = render_pen_tail(controller->canvas, draft, firstGroup, &everything);
         dirty_add(&controller->direct, touched);
         controller->penGroup = draft->pointCount - 1;
-        controller->draftBounds = element_bounds(draft);
+        controller->draftBounds = element_ink_bounds(draft);
     } else {
         repaint_add(controller, controller->draftBounds);
-        controller->draftBounds = element_bounds(draft);
+        controller->draftBounds = element_ink_bounds(draft);
         repaint_add(controller, controller->draftBounds);
     }
 }
@@ -309,7 +309,7 @@ static void erase_along(Controller *controller, Point from, Point to)
             Element *element = &controller->scene->items[i];
             if (!element->erasing && hit_element(element, point, ERASE_TOLERANCE)) {
                 element->erasing = true;
-                scene_mark_dirty(controller->scene, element_bounds(element));
+                scene_mark_dirty(controller->scene, element_ink_bounds(element));
             }
         }
     }
@@ -444,7 +444,7 @@ static void select_move(Controller *controller, const PointerSample *sample)
         return;
     }
     Element *item = &scene->items[controller->selected];
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     repaint_add(controller, element_selection_bounds(item));
     if (controller->interaction == INTERACTION_MOVE) {
         element_translate(item, sample->position.x - controller->dragStart.x,
@@ -458,7 +458,7 @@ static void select_move(Controller *controller, const PointerSample *sample)
             element_remap(item, controller->startBox, target);
         }
     }
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     repaint_add(controller, element_selection_bounds(item));
 }
 
@@ -532,7 +532,7 @@ void controller_pointer_down(Controller *controller, const PointerSample *sample
         }
         controller->hasDraft = true;
         controller->editingText = true;
-        controller->draftBounds = element_bounds(&controller->draft);
+        controller->draftBounds = element_ink_bounds(&controller->draft);
         repaint_add(controller, rect_inflate(controller->draftBounds, 8));
         break;
     default:
@@ -565,7 +565,7 @@ void controller_pointer_move(Controller *controller, const PointerSample *sample
         } else {
             repaint_add(controller, controller->draftBounds);
             update_shape_draft(controller, sample->position, sample->shift);
-            controller->draftBounds = element_bounds(&controller->draft);
+            controller->draftBounds = element_ink_bounds(&controller->draft);
             repaint_add(controller, controller->draftBounds);
         }
         break;
@@ -646,12 +646,12 @@ void controller_style_preview(Controller *controller, const Style *style)
         }
         controller->hasStyleBefore = true;
     }
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     item->style = *style;
     if (item->type == ELEMENT_TEXT) {
         item->fontSize = style->fontSize;
     }
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     repaint_add(controller, element_selection_bounds(item));
 }
 
@@ -690,12 +690,12 @@ void controller_apply_style_to_selection(Controller *controller, const Style *st
     if (!element_copy(&before, item)) {
         return;
     }
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     item->style = *style;
     if (item->type == ELEMENT_TEXT) {
         item->fontSize = style->fontSize;
     }
-    repaint_add(controller, element_bounds(item));
+    repaint_add(controller, element_ink_bounds(item));
     repaint_add(controller, element_selection_bounds(item));
     scene_record_change(controller->scene, controller->selected, &before);
     scene_commit(controller->scene);
@@ -752,13 +752,13 @@ bool controller_text_input(Controller *controller, wchar_t character)
         free(buffer);
         return false;
     }
-    repaint_add(controller, rect_inflate(element_bounds(draft), 8));
+    repaint_add(controller, rect_inflate(element_ink_bounds(draft), 8));
     bool stored = element_set_text(draft, buffer);
     free(buffer);
     if (!stored) {
         return true;
     }
-    controller->draftBounds = element_bounds(draft);
+    controller->draftBounds = element_ink_bounds(draft);
     repaint_add(controller, rect_inflate(controller->draftBounds, 8));
     return true;
 }
@@ -823,7 +823,7 @@ void controller_draw_overlays(const Controller *controller, Canvas *canvas, cons
 void controller_add_transient_bounds(const Controller *controller, Dirty *extent)
 {
     if (controller->hasDraft) {
-        dirty_add(extent, rect_inflate(element_bounds(&controller->draft), TRANSIENT_MARGIN));
+        dirty_add(extent, rect_inflate(element_ink_bounds(&controller->draft), TRANSIENT_MARGIN));
     }
     if (controller->scene && controller->selected >= 0 && controller->selected < controller->scene->count) {
         const Element *selected = &controller->scene->items[controller->selected];

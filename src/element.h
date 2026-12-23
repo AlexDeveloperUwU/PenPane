@@ -34,7 +34,8 @@ typedef struct PenPoint {
  *
  * Rectangles, ellipses and diamonds use from and to as opposite corners of their box. Lines, with or without
  * arrowheads, use them as the two endpoints. Text uses from as the top-left origin. Pen strokes use the
- * points array.
+ * points array; penBox and penPressure hold the extent and the highest pressure of those points, and are kept
+ * current by element_add_point, element_translate and element_remap.
  */
 typedef struct Element {
     ElementType type;
@@ -44,6 +45,8 @@ typedef struct Element {
     PenPoint *points;
     int pointCount;
     int pointCapacity;
+    FloatRect penBox;
+    float penPressure;
     wchar_t *text;
     int fontSize;
     bool erasing;
@@ -120,6 +123,14 @@ RECT element_selection_bounds(const Element *element);
  * @return Integer rectangle that contains every pixel the element can touch.
  */
 RECT element_bounds(const Element *element);
+
+/**
+ * @brief Region to repaint for an element; for pen strokes much smaller than element_bounds, whose generous
+ * margin also decides the size of exported images.
+ * @param element Element to measure.
+ * @return Integer rectangle that contains every pixel the element can touch.
+ */
+RECT element_ink_bounds(const Element *element);
 
 /**
  * @brief Moves an element.

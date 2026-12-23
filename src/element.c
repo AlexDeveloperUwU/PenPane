@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "grow.h"
+#include "pen.h"
 #include "text.h"
 
 #define ELEMENT_BOUNDS_MARGIN 3.0f
@@ -56,6 +57,27 @@ void element_free(Element *element)
     memset(element, 0, sizeof *element);
 }
 
+/**
+ * @brief Grows the remembered extent of a pen stroke by one point.
+ * @param element Pen element.
+ * @param point Point to include.
+ * @param first true to start a new extent at this point.
+ */
+static void pen_extent_add(Element *element, const PenPoint *point, bool first)
+{
+    FloatRect *box = &element->penBox;
+    if (first) {
+        *box = (FloatRect){point->x, point->y, point->x, point->y};
+        element->penPressure = point->pressure;
+        return;
+    }
+    box->left = point->x < box->left ? point->x : box->left;
+    box->right = point->x > box->right ? point->x : box->right;
+    box->top = point->y < box->top ? point->y : box->top;
+    box->bottom = point->y > box->bottom ? point->y : box->bottom;
+    element->penPressure = point->pressure > element->penPressure ? point->pressure : element->penPressure;
+}
+
 bool element_add_point(Element *element, PenPoint point)
 {
     PenPoint *grown = array_reserve_one(element->points, element->pointCount, &element->pointCapacity,
@@ -65,6 +87,7 @@ bool element_add_point(Element *element, PenPoint point)
     }
     element->points = grown;
     element->points[element->pointCount++] = point;
+    pen_extent_add(element, &point, element->pointCount == 1);
     return true;
 }
 
@@ -97,22 +120,9 @@ RECT element_selection_bounds(const Element *element)
 
 FloatRect element_box(const Element *element)
 {
-    FloatRect box;
     switch (element->type) {
     case ELEMENT_PEN:
-        if (element->pointCount == 0) {
-            return (FloatRect){0, 0, 0, 0};
-        }
-        box = (FloatRect){element->points[0].x, element->points[0].y, element->points[0].x,
-                          element->points[0].y};
-        for (int i = 1; i < element->pointCount; i++) {
-            const PenPoint *p = &element->points[i];
-            box.left = p->x < box.left ? p->x : box.left;
-            box.right = p->x > box.right ? p->x : box.right;
-            box.top = p->y < box.top ? p->y : box.top;
-            box.bottom = p->y > box.bottom ? p->y : box.bottom;
-        }
-        return box;
+        return element->pointCount == 0 ? (FloatRect){0, 0, 0, 0} : element->penBox;
     case ELEMENT_TEXT: {
         int width = 0;
         int height = 0;
@@ -175,6 +185,14 @@ RECT element_bounds(const Element *element)
     return bounds;
 }
 
+RECT element_ink_bounds(const Element *element)
+{
+    if (element->type != ELEMENT_PEN) {
+        return element_bounds(element);
+    }
+    return rect_from_float(element_box(element), pen_reach(element));
+}
+
 void element_translate(Element *element, float dx, float dy)
 {
     element->from.x += dx;
@@ -184,6 +202,7 @@ void element_translate(Element *element, float dx, float dy)
     for (int i = 0; i < element->pointCount; i++) {
         element->points[i].x += dx;
         element->points[i].y += dy;
+        pen_extent_add(element, &element->points[i], i == 0);
     }
 }
 
@@ -216,6 +235,7 @@ void element_remap(Element *element, FloatRect oldBox, FloatRect newBox)
             remap_axis(element->points[i].x, oldBox.left, oldBox.right, newBox.left, newBox.right);
         element->points[i].y =
             remap_axis(element->points[i].y, oldBox.top, oldBox.bottom, newBox.top, newBox.bottom);
+        pen_extent_add(element, &element->points[i], i == 0);
     }
 }
 

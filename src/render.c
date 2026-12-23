@@ -431,7 +431,7 @@ void render_element(Canvas *canvas, const Element *element, const RECT *clip)
 {
     RECT canvasRect = canvas_area(canvas);
     RECT area;
-    RECT bounds = element_bounds(element);
+    RECT bounds = element_ink_bounds(element);
     if (!rect_intersect(bounds, *clip, &area) || !rect_intersect(area, canvasRect, &area)) {
         return;
     }
@@ -490,7 +490,7 @@ RECT render_pen_tail(Canvas *canvas, const Element *element, int firstGroup, con
     if (count == 0) {
         return touched;
     }
-    touched = rect_from_float(box, element->style.width * 12.0f + 3.0f);
+    touched = rect_from_float(box, pen_reach(element));
     RECT area;
     RECT canvasRect = canvas_area(canvas);
     if (!rect_intersect(touched, *clip, &area) || !rect_intersect(area, canvasRect, &area)) {

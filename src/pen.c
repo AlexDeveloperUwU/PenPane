@@ -15,6 +15,7 @@
 #define PEN_DOT_PRESSURE 0.5f
 #define PEN_CONSTANT_DOT_LIMIT 0.05f
 #define PEN_MIN_DISTANCE 0.5f
+#define PEN_EDGE_MARGIN 2.0f
 
 float pen_radius(float width, float pressure)
 {
@@ -22,6 +23,21 @@ float pen_radius(float width, float pressure)
     float t = 0.5f - PEN_THINNING * (0.5f - pressure);
     t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
     return size * sinf(t * PI_FLOAT * 0.5f) * 0.5f;
+}
+
+/**
+ * @brief Pressure a stroke of a single point is drawn with.
+ * @param stored Pressure of the point.
+ * @return Pressure in 0..1.
+ */
+static float dot_pressure(float stored)
+{
+    return stored < PEN_CONSTANT_DOT_LIMIT || stored > PEN_DOT_PRESSURE ? stored : PEN_DOT_PRESSURE;
+}
+
+float pen_reach(const Element *element)
+{
+    return pen_radius(element->style.width, dot_pressure(element->penPressure)) + PEN_EDGE_MARGIN;
 }
 
 /**
@@ -144,9 +160,7 @@ void pen_emit(const Element *element, int firstGroup, PenSegmentSink sink, void 
     const PenPoint *p = element->points;
     if (count == 1) {
         Point at = {p[0].x, p[0].y};
-        float stored = p[0].pressure;
-        float radius = pen_radius(
-            width, stored < PEN_CONSTANT_DOT_LIMIT || stored > PEN_DOT_PRESSURE ? stored : PEN_DOT_PRESSURE);
+        float radius = pen_radius(width, dot_pressure(p[0].pressure));
         sink(user, at, at, radius, radius);
         return;
     }

@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../src/element.h"
+#include "../src/pen.h"
 #include "../src/raster.h"
 
 #define SIDE 160
@@ -79,9 +81,69 @@ static void test_capsules_match_reference(void)
     }
 }
 
+/**
+ * @brief Builds a wandering stroke whose pressure varies.
+ * @param seed Generator state.
+ * @param points Number of points.
+ * @return Element to release with element_free.
+ */
+static Element random_stroke(uint32_t *seed, int points)
+{
+    Style style = style_default();
+    style.width = 1 + next_random(seed, 8);
+    Element stroke = element_make(ELEMENT_PEN, &style);
+    PenPoint at = {(float)next_random(seed, SIDE), (float)next_random(seed, SIDE), 0.5f};
+    for (int i = 0; i < points; i++) {
+        assert(element_add_point(&stroke, at));
+        at.x += (float)next_random(seed, 200) / 10.0f - 10.0f;
+        at.y += (float)next_random(seed, 200) / 10.0f - 10.0f;
+        at.pressure = (float)next_random(seed, 101) / 100.0f;
+    }
+    return stroke;
+}
+
+/**
+ * @brief Pen segment sink that draws into a mask.
+ */
+static void sink_mask(void *user, Point from, Point to, float radiusFrom, float radiusTo)
+{
+    mask_add_capsule(user, from, to, radiusFrom, radiusTo);
+}
+
+/**
+ * @brief No pixel of a stroke lies outside its ink bounds, also after moving and resizing it.
+ */
+static void test_ink_stays_in_bounds(void)
+{
+    uint32_t seed = 2;
+    for (int round = 0; round < 300; round++) {
+        Element stroke = random_stroke(&seed, 1 + round % 12);
+        if (round % 3 == 1) {
+            element_translate(&stroke, 13.5f, -7.25f);
+        } else if (round % 3 == 2) {
+            FloatRect box = element_box(&stroke);
+            FloatRect target = {box.right + 5.0f, box.top, box.left, box.bottom + 20.0f};
+            element_remap(&stroke, box, target);
+        }
+        Mask mask;
+        assert(mask_create(&mask, -SIDE, -SIDE, 3 * SIDE, 3 * SIDE));
+        pen_emit(&stroke, 0, sink_mask, &mask);
+        RECT bounds = element_ink_bounds(&stroke);
+        for (int y = 0; y < mask.height; y++) {
+            for (int x = 0; x < mask.width; x++) {
+                POINT at = {x + mask.x, y + mask.y};
+                assert(mask.coverage[y * mask.width + x] == 0 || PtInRect(&bounds, at));
+            }
+        }
+        mask_destroy(&mask);
+        element_free(&stroke);
+    }
+}
+
 int main(void)
 {
     test_capsules_match_reference();
+    test_ink_stays_in_bounds();
     printf("pixel tests passed\n");
     return 0;
 }

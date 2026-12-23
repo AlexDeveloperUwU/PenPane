@@ -80,6 +80,13 @@ bool pen_finish(PenBuilder *builder, Element *element);
 float pen_radius(float width, float pressure);
 
 /**
+ * @brief Farthest distance from the points of a stroke at which it can color a pixel.
+ * @param element Pen element.
+ * @return Margin in pixels around the points, with room for antialiasing.
+ */
+float pen_reach(const Element *element);
+
+/**
  * @brief Emits the segments of a stroke starting at a point group.
  * @param element Pen element.
  * @param firstGroup Index of the first point group to emit; 0 emits the whole stroke.

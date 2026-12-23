@@ -535,25 +535,26 @@ static void app_sync_ui(void)
 /**
  * @brief Union of the bounds of every element of a scene.
  * @param scene Scene to measure.
+ * @param bounds Function that gives the bounds of one element.
  * @return Dirty region in drawing coordinates, empty when the scene has no elements.
  */
-static Dirty scene_extent(const Scene *scene)
+static Dirty scene_extent(const Scene *scene, RECT (*bounds)(const Element *))
 {
     Dirty extent;
     dirty_reset(&extent);
     for (int i = 0; i < scene->count; i++) {
-        dirty_add(&extent, element_bounds(&scene->items[i]));
+        dirty_add(&extent, bounds(&scene->items[i]));
     }
     return extent;
 }
 
 /**
- * @brief Union of scene element bounds and transient drawing bounds.
+ * @brief Union of the visible extent of the scene and transient drawing bounds.
  * @return Dirty region in monitor coordinates, empty when nothing is visible.
  */
 static Dirty annotation_extent(void)
 {
-    Dirty extent = scene_extent(active_scene());
+    Dirty extent = scene_extent(active_scene(), element_ink_bounds);
     controller_add_transient_bounds(&app.controller, &extent);
     return extent;
 }
@@ -1181,7 +1182,7 @@ static bool render_export(Canvas *export, RECT *local, bool *opaque)
     RECT place = draw_area();
     int width = place.right - place.left;
     int height = place.bottom - place.top;
-    Dirty extent = scene_extent(scene);
+    Dirty extent = scene_extent(scene, element_bounds);
     if (app.whiteboard) {
         RECT shown = viewport_area(&app.view, width, height);
         if (!viewport_export_region(extent.empty ? NULL : &extent.rect, shown, &region)) {
@@ -2063,7 +2064,7 @@ static void pan_to(POINT screen)
  */
 static void show_board_content(void)
 {
-    Dirty extent = scene_extent(active_scene());
+    Dirty extent = scene_extent(active_scene(), element_bounds);
     app.view.x = extent.empty ? 0 : extent.rect.left - VIEWPORT_EXPORT_MARGIN;
     app.view.y = extent.empty ? 0 : extent.rect.top - VIEWPORT_EXPORT_MARGIN;
     if (overlay_set_surface(&app.overlay, wanted_surface())) {
