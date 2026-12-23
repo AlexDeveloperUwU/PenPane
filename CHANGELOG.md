@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 - Ellipses, rounded rectangles and shadows are computed four pixels at a time as well.
 - Clearing an area for repainting only writes the pixels that change, which helps the laser and the eraser.
 - Letting go after a long translucent or highlighter stroke no longer repaints all of it, which could cause a short hitch.
+- Following an attached window asks Windows for less redrawing, which PenPane never needed.
 
 ### Fixed
 

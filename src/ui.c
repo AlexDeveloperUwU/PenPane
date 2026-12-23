@@ -315,7 +315,7 @@ static void place_docked(Ui *ui)
         island->y = y;
         if (island->shown && batch) {
             batch = DeferWindowPos(batch, island->window, NULL, x - island->margin, y - island->margin, 0, 0,
-                                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
         }
     }
     if (batch && EndDeferWindowPos(batch)) {
