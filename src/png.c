@@ -8,6 +8,7 @@
 
 #define PIXEL_BYTES 4
 #define FILTER_UP 2
+#define SYMBOL_COUNT 288
 #define MATCH_MIN 3
 #define MATCH_MAX 258
 #define DISTANCE_CODE_4 3u
@@ -133,8 +134,9 @@ static Code fixed_code(uint32_t symbol)
  * @brief Appends a repetition of the previous pixel.
  * @param writer Writer to extend.
  * @param length Repeated bytes, MATCH_MIN to MATCH_MAX.
+ * @param codes Codes of all symbols.
  */
-static void put_match(Writer *writer, int length)
+static void put_match(Writer *writer, int length, const Code *codes)
 {
     uint32_t rest = (uint32_t)(length - MATCH_MIN);
     uint32_t symbol = 257 + rest;
@@ -147,8 +149,7 @@ static void put_match(Writer *writer, int length)
         }
         symbol = 257 + ((uint32_t)extra << 2) + (rest >> extra);
     }
-    Code code = fixed_code(symbol);
-    put_bits(writer, code.bits, code.length);
+    put_bits(writer, codes[symbol].bits, codes[symbol].length);
     if (length != MATCH_MAX && extra > 0) {
         put_bits(writer, rest & ((1u << extra) - 1), extra);
     }
@@ -191,18 +192,18 @@ static int repeat_length(const uint8_t *row, size_t from, size_t end)
  * @param writer Writer to extend.
  * @param row Filtered row with its filter byte.
  * @param length Row length in bytes.
- * @param literals Codes of the 256 literals.
+ * @param codes Codes of all symbols.
  */
-static void put_row(Writer *writer, const uint8_t *row, size_t length, const Code *literals)
+static void put_row(Writer *writer, const uint8_t *row, size_t length, const Code *codes)
 {
     size_t at = 0;
     while (at < length) {
         int repeat = at >= PIXEL_BYTES ? repeat_length(row, at, length) : 0;
         if (repeat >= MATCH_MIN) {
-            put_match(writer, repeat);
+            put_match(writer, repeat, codes);
             at += (size_t)repeat;
         } else {
-            put_bits(writer, literals[row[at]].bits, literals[row[at]].length);
+            put_bits(writer, codes[row[at]].bits, codes[row[at]].length);
             at++;
         }
     }
@@ -364,9 +365,9 @@ static void filter_up(uint8_t *filtered, const uint8_t *current, const uint8_t *
 static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBytes, int height,
                       PngRowSource source, void *user)
 {
-    Code literals[256];
-    for (uint32_t i = 0; i < 256; i++) {
-        literals[i] = fixed_code(i);
+    Code codes[SYMBOL_COUNT];
+    for (uint32_t i = 0; i < SYMBOL_COUNT; i++) {
+        codes[i] = fixed_code(i);
     }
     uint8_t *previous = rows;
     uint8_t *current = rows + stride;
@@ -382,7 +383,7 @@ static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBy
         source(user, y, current + 1);
         filter_up(filtered + 1, current + 1, previous + 1, rowBytes - 1);
         adler = adler32_update(adler, filtered, rowBytes);
-        put_row(writer, filtered, rowBytes, literals);
+        put_row(writer, filtered, rowBytes, codes);
         uint8_t *swap = previous;
         previous = current;
         current = swap;
