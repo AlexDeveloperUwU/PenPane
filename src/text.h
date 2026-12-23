@@ -50,6 +50,12 @@ void text_measure(TextFont font, const wchar_t *text, int pixelSize, int *width,
 bool text_make_mask(Mask *mask, TextFont font, const wchar_t *text, int pixelSize, int x, int y);
 
 /**
+ * @brief Frees the recently rendered texts that are kept to repaint faster; they are rendered again when
+ * needed.
+ */
+void text_release_masks(void);
+
+/**
  * @brief Rasterizes text like text_make_mask, aligning each line inside the width of the widest one.
  * @param mask Receives a newly allocated mask; release with mask_destroy.
  * @param font Font role.

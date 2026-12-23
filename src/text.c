@@ -12,6 +12,8 @@
 #define SURFACE_ROUNDING 64
 #define MASK_PADDING 2
 #define MEASURE_CACHE_SIZE 256
+#define KEPT_MASKS 24
+#define KEPT_MASK_PIXELS (32 * 1024)
 #define MASK_MAX_PIXELS (32 * 1024 * 1024)
 
 /** @brief One cached GDI font. */
@@ -28,6 +30,14 @@ typedef struct CachedSize {
     int height;
 } CachedSize;
 
+/** @brief Rendered text kept for the next repaint; coverage is NULL in an empty slot. */
+typedef struct KeptMask {
+    uint64_t hash;
+    int width;
+    int height;
+    uint8_t *coverage;
+} KeptMask;
+
 /** @brief Reused scratch surface that GDI draws white-on-black text into. */
 typedef struct Surface {
     HDC dc;
@@ -43,6 +53,8 @@ static int g_fontCount;
 static int g_fontNext;
 static Surface g_surface;
 static CachedSize g_sizes[MEASURE_CACHE_SIZE];
+static KeptMask g_masks[KEPT_MASKS];
+static int g_masksNext;
 static int g_canvasFaceKnown;
 static const wchar_t *g_canvasFace = L"Segoe UI";
 static const wchar_t *g_normalFace = L"Segoe UI";
@@ -316,12 +328,69 @@ bool text_make_mask(Mask *mask, TextFont font, const wchar_t *text, int pixelSiz
     return text_make_mask_aligned(mask, font, text, pixelSize, x, y, TEXT_ALIGN_LEFT);
 }
 
+/**
+ * @brief Looks up a text that was rendered before.
+ * @param mask Receives a copy at the given position.
+ * @param hash Hash of the text with everything that shapes it.
+ * @param x Left of the mask.
+ * @param y Top of the mask.
+ * @return false when the text is not kept or memory ran out.
+ */
+static bool kept_mask_copy(Mask *mask, uint64_t hash, int x, int y)
+{
+    for (int i = 0; i < KEPT_MASKS; i++) {
+        const KeptMask *kept = &g_masks[i];
+        if (kept->coverage && kept->hash == hash) {
+            if (!mask_create(mask, x, y, kept->width, kept->height)) {
+                return false;
+            }
+            memcpy(mask->coverage, kept->coverage, (size_t)kept->width * kept->height);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Keeps a copy of a small rendered text in place of the oldest one; without memory nothing is kept.
+ * @param mask Rendered text.
+ * @param hash Hash of the text with everything that shapes it.
+ */
+static void kept_mask_store(const Mask *mask, uint64_t hash)
+{
+    size_t size = (size_t)mask->width * mask->height;
+    uint8_t *copy = size <= KEPT_MASK_PIXELS ? malloc(size) : NULL;
+    if (!copy) {
+        return;
+    }
+    memcpy(copy, mask->coverage, size);
+    free(g_masks[g_masksNext].coverage);
+    g_masks[g_masksNext] = (KeptMask){hash, mask->width, mask->height, copy};
+    g_masksNext = (g_masksNext + 1) % KEPT_MASKS;
+}
+
+void text_release_masks(void)
+{
+    for (int i = 0; i < KEPT_MASKS; i++) {
+        free(g_masks[i].coverage);
+    }
+    memset(g_masks, 0, sizeof g_masks);
+    g_masksNext = 0;
+}
+
 bool text_make_mask_aligned(Mask *mask, TextFont font, const wchar_t *text, int pixelSize, int x, int y,
                             int align)
 {
     memset(mask, 0, sizeof *mask);
+    if (!text || !text[0]) {
+        return false;
+    }
+    uint64_t hash = (measure_hash(font, text, pixelSize) ^ (uint64_t)(align + 1)) * 1099511628211ull;
+    if (kept_mask_copy(mask, hash, x, y)) {
+        return true;
+    }
     HFONT handle = font_get(font, pixelSize);
-    if (!handle || !text || !text[0] || !surface_ensure_dc()) {
+    if (!handle || !surface_ensure_dc()) {
         return false;
     }
     HGDIOBJ previous = SelectObject(g_surface.dc, handle);
@@ -362,6 +431,7 @@ bool text_make_mask_aligned(Mask *mask, TextFont font, const wchar_t *text, int 
                 target[column] = (uint8_t)((source[column] >> 8) & 0xFF);
             }
         }
+        kept_mask_store(mask, hash);
     }
     if ((size_t)g_surface.width * g_surface.height * 4 > SURFACE_TRIM_BYTES) {
         surface_release_bitmap();
@@ -371,6 +441,7 @@ bool text_make_mask_aligned(Mask *mask, TextFont font, const wchar_t *text, int 
 
 void text_shutdown(void)
 {
+    text_release_masks();
     surface_release_bitmap();
     if (g_surface.dc) {
         DeleteDC(g_surface.dc);
@@ -380,6 +451,7 @@ void text_shutdown(void)
         DeleteObject(g_fonts[i].font);
     }
     memset(g_fonts, 0, sizeof g_fonts);
+    memset(g_sizes, 0, sizeof g_sizes);
     g_fontCount = 0;
     g_fontNext = 0;
     g_canvasFaceKnown = 0;

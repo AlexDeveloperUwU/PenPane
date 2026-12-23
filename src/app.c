@@ -587,10 +587,12 @@ static RECT wanted_surface(void)
 }
 
 /**
- * @brief Gives the process working set back to the system; only for idle moments, never on a hot path.
+ * @brief Frees rendered texts and gives the process working set back to the system; only for idle moments,
+ * never on a hot path.
  */
 static void trim_working_set(void)
 {
+    text_release_masks();
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
 }
 

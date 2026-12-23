@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../src/style.h"
 #include "../src/text.h"
@@ -79,8 +80,45 @@ static void test_measure_repeats(void)
     assert(sizes[0][0][4][1] > sizes[0][0][1][1] && sizes[0][0][1][0] > sizes[0][0][2][0]);
 }
 
+/**
+ * @brief Texts rendered again, from memory or after it was released, have the same pixels at the new
+ * position.
+ */
+static void test_rendering_repeats(void)
+{
+    static const wchar_t *const TEXTS[] = {L"Sample", L"sample", L"W\ni", L"i\nW"};
+    for (int i = 0; i < 80; i++) {
+        const wchar_t *text = TEXTS[i % 4];
+        int size = 12 + i % 5;
+        int align = i % 3;
+        Mask first;
+        Mask kept;
+        Mask fresh;
+        assert(text_make_mask_aligned(&first, TEXT_FONT_UI, text, size, 0, 0, align));
+        assert(text_make_mask_aligned(&kept, TEXT_FONT_UI, text, size, 7, 9, align));
+        text_release_masks();
+        assert(text_make_mask_aligned(&fresh, TEXT_FONT_UI, text, size, 7, 9, align));
+        size_t bytes = (size_t)fresh.width * fresh.height;
+        assert(kept.x == 7 && kept.y == 9 && kept.width == fresh.width && kept.height == fresh.height);
+        assert(first.width == fresh.width && first.height == fresh.height);
+        assert(memcmp(first.coverage, fresh.coverage, bytes) == 0);
+        assert(memcmp(kept.coverage, fresh.coverage, bytes) == 0);
+        mask_destroy(&first);
+        mask_destroy(&kept);
+        mask_destroy(&fresh);
+    }
+    Mask left;
+    Mask right;
+    assert(text_make_mask_aligned(&left, TEXT_FONT_UI, L"WWW\ni", 20, 0, 0, TEXT_ALIGN_LEFT));
+    assert(text_make_mask_aligned(&right, TEXT_FONT_UI, L"WWW\ni", 20, 0, 0, TEXT_ALIGN_RIGHT));
+    assert(memcmp(left.coverage, right.coverage, (size_t)left.width * left.height) != 0);
+    mask_destroy(&left);
+    mask_destroy(&right);
+}
+
 int main(void)
 {
+    test_rendering_repeats();
     test_measure_repeats();
     test_line_offset();
     test_mask_alignment();
