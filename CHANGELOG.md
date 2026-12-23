@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - Only the area a pen stroke really covers is repainted; before, it was up to twelve times the pen width wider on each side.
 - Translucent and highlighter strokes stay fluid however long they get: each move repaints the end of the stroke instead of all of it.
 - The eraser rules out drawings that are far away before looking at their outline.
+- Drawing with the laser no longer returns and requests its work memory again on every move.
 
 ### Fixed
 

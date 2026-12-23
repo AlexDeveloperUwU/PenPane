@@ -647,7 +647,9 @@ static void app_flush(void)
                             app.controller.interaction == INTERACTION_RESIZE;
         overlay_present(&app.overlay, &total.rect);
     }
-    mask_scratch_trim(SCRATCH_KEEP_BYTES);
+    if (!controller_is_busy(&app.controller)) {
+        mask_scratch_trim(SCRATCH_KEEP_BYTES);
+    }
     update_animation_timer();
 }
 
