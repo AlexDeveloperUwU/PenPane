@@ -10,13 +10,13 @@
 #define SPAN_MARGIN 0.02f
 
 /**
- * @brief Signed distance function evaluated per pixel center.
+ * @brief Signed distance function evaluated at four pixel centers at once.
  * @param context Shape parameters.
- * @param x Pixel center x in canvas coordinates.
- * @param y Pixel center y in canvas coordinates.
- * @return Signed distance, negative inside the shape.
+ * @param x Pixel centers x in canvas coordinates.
+ * @param y Pixel centers y in canvas coordinates.
+ * @return Signed distances, negative inside the shape.
  */
-typedef float (*DistanceFunction)(const void *context, float x, float y);
+typedef __m128 (*DistanceFunction)(const void *context, __m128 x, __m128 y);
 
 /** @brief Parameters of a capsule with varying radius. */
 typedef struct CapsuleShape {
@@ -52,66 +52,96 @@ static inline __attribute__((always_inline)) float clamp_unit(float value)
 }
 
 /**
- * @brief Distance from a pixel to a capsule, minus the interpolated radius.
- * @param context CapsuleShape pointer.
- * @param x Pixel x.
- * @param y Pixel y.
- * @return Signed distance to the capsule boundary.
+ * @brief Clamps four floats to the unit interval.
+ * @param value Input values.
+ * @return Values limited to the range 0 to 1.
  */
-static inline __attribute__((always_inline)) float capsule_distance(const void *context, float x, float y)
+static inline __attribute__((always_inline)) __m128 clamp_unit_four(__m128 value)
+{
+    return _mm_min_ps(_mm_max_ps(value, _mm_setzero_ps()), _mm_set1_ps(1.0f));
+}
+
+/**
+ * @brief Length of four vectors.
+ * @param x Horizontal components.
+ * @param y Vertical components.
+ * @return Lengths.
+ */
+static inline __attribute__((always_inline)) __m128 length_four(__m128 x, __m128 y)
+{
+    return _mm_sqrt_ps(_mm_add_ps(_mm_mul_ps(x, x), _mm_mul_ps(y, y)));
+}
+
+/**
+ * @brief Distance from pixels to a capsule, minus the interpolated radius.
+ * @param context CapsuleShape pointer.
+ * @param x Pixels x.
+ * @param y Pixels y.
+ * @return Signed distances to the capsule boundary.
+ */
+static inline __attribute__((always_inline)) __m128 capsule_distance(const void *context, __m128 x, __m128 y)
 {
     const CapsuleShape *shape = context;
-    float dx = shape->to.x - shape->from.x;
-    float dy = shape->to.y - shape->from.y;
-    float lengthSquared = dx * dx + dy * dy;
-    float t = lengthSquared > 0.0f
-                  ? clamp_unit(((x - shape->from.x) * dx + (y - shape->from.y) * dy) / lengthSquared)
-                  : 0.0f;
-    float px = shape->from.x + dx * t - x;
-    float py = shape->from.y + dy * t - y;
-    float radius = shape->radiusFrom + (shape->radiusTo - shape->radiusFrom) * t;
-    return sqrtf(px * px + py * py) - radius;
+    float lengthX = shape->to.x - shape->from.x;
+    float lengthY = shape->to.y - shape->from.y;
+    float lengthSquared = lengthX * lengthX + lengthY * lengthY;
+    __m128 fromX = _mm_set1_ps(shape->from.x);
+    __m128 fromY = _mm_set1_ps(shape->from.y);
+    __m128 dx = _mm_set1_ps(lengthX);
+    __m128 dy = _mm_set1_ps(lengthY);
+    __m128 t = _mm_setzero_ps();
+    if (lengthSquared > 0.0f) {
+        __m128 along = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(x, fromX), dx), _mm_mul_ps(_mm_sub_ps(y, fromY), dy));
+        t = clamp_unit_four(_mm_div_ps(along, _mm_set1_ps(lengthSquared)));
+    }
+    __m128 awayX = _mm_sub_ps(_mm_add_ps(fromX, _mm_mul_ps(dx, t)), x);
+    __m128 awayY = _mm_sub_ps(_mm_add_ps(fromY, _mm_mul_ps(dy, t)), y);
+    __m128 radius = _mm_add_ps(_mm_set1_ps(shape->radiusFrom),
+                               _mm_mul_ps(_mm_set1_ps(shape->radiusTo - shape->radiusFrom), t));
+    return _mm_sub_ps(length_four(awayX, awayY), radius);
 }
 
 /**
  * @brief Approximate signed distance to an ellipse.
  * @param context EllipseShape pointer.
- * @param x Pixel x.
- * @param y Pixel y.
- * @return Signed distance, accurate near the boundary.
+ * @param x Pixels x.
+ * @param y Pixels y.
+ * @return Signed distances, accurate near the boundary.
  */
-static inline __attribute__((always_inline)) float ellipse_distance(const void *context, float x, float y)
+static inline __attribute__((always_inline)) __m128 ellipse_distance(const void *context, __m128 x, __m128 y)
 {
     const EllipseShape *shape = context;
-    float nx = (x - shape->center.x) / shape->radiusX;
-    float ny = (y - shape->center.y) / shape->radiusY;
-    float k0 = sqrtf(nx * nx + ny * ny);
-    float gx = nx / shape->radiusX;
-    float gy = ny / shape->radiusY;
-    float k1 = sqrtf(gx * gx + gy * gy);
-    if (k1 < 1e-9f) {
-        return -(shape->radiusX < shape->radiusY ? shape->radiusX : shape->radiusY);
-    }
-    return k0 * (k0 - 1.0f) / k1;
+    __m128 radiusX = _mm_set1_ps(shape->radiusX);
+    __m128 radiusY = _mm_set1_ps(shape->radiusY);
+    __m128 nx = _mm_div_ps(_mm_sub_ps(x, _mm_set1_ps(shape->center.x)), radiusX);
+    __m128 ny = _mm_div_ps(_mm_sub_ps(y, _mm_set1_ps(shape->center.y)), radiusY);
+    __m128 k0 = length_four(nx, ny);
+    __m128 k1 = length_four(_mm_div_ps(nx, radiusX), _mm_div_ps(ny, radiusY));
+    __m128 distance = _mm_div_ps(_mm_mul_ps(k0, _mm_sub_ps(k0, _mm_set1_ps(1.0f))), k1);
+    __m128 center = _mm_cmplt_ps(k1, _mm_set1_ps(1e-9f));
+    __m128 deepest = _mm_sub_ps(_mm_setzero_ps(), _mm_min_ps(radiusX, radiusY));
+    return _mm_or_ps(_mm_and_ps(center, deepest), _mm_andnot_ps(center, distance));
 }
 
 /**
  * @brief Signed distance to a rounded rectangle.
  * @param context RectShape pointer.
- * @param x Pixel x.
- * @param y Pixel y.
- * @return Signed distance to the boundary.
+ * @param x Pixels x.
+ * @param y Pixels y.
+ * @return Signed distances to the boundary.
  */
-static inline __attribute__((always_inline)) float rect_distance(const void *context, float x, float y)
+static inline __attribute__((always_inline)) __m128 rect_distance(const void *context, __m128 x, __m128 y)
 {
     const RectShape *shape = context;
-    float qx = fabsf(x - shape->center.x) - (shape->halfWidth - shape->cornerRadius);
-    float qy = fabsf(y - shape->center.y) - (shape->halfHeight - shape->cornerRadius);
-    float outsideX = qx > 0.0f ? qx : 0.0f;
-    float outsideY = qy > 0.0f ? qy : 0.0f;
-    float inside = qx > qy ? qx : qy;
-    return sqrtf(outsideX * outsideX + outsideY * outsideY) + (inside < 0.0f ? inside : 0.0f) -
-           shape->cornerRadius;
+    __m128 sign = _mm_set1_ps(-0.0f);
+    __m128 zero = _mm_setzero_ps();
+    __m128 radius = _mm_set1_ps(shape->cornerRadius);
+    __m128 qx = _mm_sub_ps(_mm_andnot_ps(sign, _mm_sub_ps(x, _mm_set1_ps(shape->center.x))),
+                           _mm_set1_ps(shape->halfWidth - shape->cornerRadius));
+    __m128 qy = _mm_sub_ps(_mm_andnot_ps(sign, _mm_sub_ps(y, _mm_set1_ps(shape->center.y))),
+                           _mm_set1_ps(shape->halfHeight - shape->cornerRadius));
+    __m128 outside = length_four(_mm_max_ps(qx, zero), _mm_max_ps(qy, zero));
+    return _mm_sub_ps(_mm_add_ps(outside, _mm_min_ps(_mm_max_ps(qx, qy), zero)), radius);
 }
 
 /**
@@ -178,7 +208,7 @@ static inline __attribute__((always_inline)) void rect_span(const void *context,
 }
 
 /**
- * @brief Evaluates the distance field for a run of pixels of one row and keeps the maximum coverage; pixels
+ * @brief Evaluates the distance field for a run of pixels of one row and keeps the maximum coverage; groups
  * that are already fully covered are skipped.
  * @param row Mask row pointer indexed by canvas x.
  * @param y Row in canvas coordinates.
@@ -194,23 +224,39 @@ static inline __attribute__((always_inline)) void rasterize_run(uint8_t *row, in
                                                                 const void *context, float strokeHalfWidth,
                                                                 float shadowBlur)
 {
-    for (int x = from; x < to; x++) {
-        if (row[x] == 255) {
+    __m128 half = _mm_set1_ps(0.5f);
+    __m128 centerY = _mm_set1_ps((float)y + 0.5f);
+    for (int x = from; x < to; x += 4) {
+        size_t count = to - x < 4 ? (size_t)(to - x) : 4;
+        uint32_t known = 0;
+        if (count == 4) {
+            memcpy(&known, row + x, 4);
+        } else {
+            memcpy(&known, row + x, count);
+        }
+        if (known == 0xFFFFFFFFu) {
             continue;
         }
-        float d = distance(context, (float)x + 0.5f, (float)y + 0.5f);
-        float cover;
+        __m128i index = _mm_add_epi32(_mm_set1_epi32(x), _mm_setr_epi32(0, 1, 2, 3));
+        __m128 d = distance(context, _mm_add_ps(_mm_cvtepi32_ps(index), half), centerY);
+        __m128 cover;
         if (shadowBlur > 0.0f) {
-            cover = clamp_unit(0.5f - d / shadowBlur);
-            cover *= cover;
+            cover = clamp_unit_four(_mm_sub_ps(half, _mm_div_ps(d, _mm_set1_ps(shadowBlur))));
+            cover = _mm_mul_ps(cover, cover);
         } else if (strokeHalfWidth >= 0.0f) {
-            cover = clamp_unit(strokeHalfWidth + 0.5f - fabsf(d));
+            __m128 size = _mm_andnot_ps(_mm_set1_ps(-0.0f), d);
+            cover = clamp_unit_four(_mm_sub_ps(_mm_set1_ps(strokeHalfWidth + 0.5f), size));
         } else {
-            cover = clamp_unit(0.5f - d);
+            cover = clamp_unit_four(_mm_sub_ps(half, d));
         }
-        uint8_t value = (uint8_t)(cover * 255.0f + 0.5f);
-        if (value > row[x]) {
-            row[x] = value;
+        __m128i value = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(cover, _mm_set1_ps(255.0f)), half));
+        value = _mm_packs_epi32(value, value);
+        value = _mm_max_epu8(_mm_packus_epi16(value, value), _mm_cvtsi32_si128((int)known));
+        known = (uint32_t)_mm_cvtsi128_si32(value);
+        if (count == 4) {
+            memcpy(row + x, &known, 4);
+        } else {
+            memcpy(row + x, &known, count);
         }
     }
 }
@@ -269,43 +315,6 @@ static inline __attribute__((always_inline)) void rasterize_inline(Mask *mask, i
 }
 
 /**
- * @brief Coverage of four neighboring pixels by a filled capsule; the same operations as capsule_distance in
- * the same order, so that both give identical bytes.
- * @param shape Capsule.
- * @param x First pixel.
- * @param y Row.
- * @return Four coverage values, first pixel in the lowest byte.
- */
-static inline uint32_t capsule_cover_four(const CapsuleShape *shape, int x, int y)
-{
-    float dx = shape->to.x - shape->from.x;
-    float dy = shape->to.y - shape->from.y;
-    float lengthSquared = dx * dx + dy * dy;
-    __m128 zero = _mm_setzero_ps();
-    __m128 one = _mm_set1_ps(1.0f);
-    __m128 half = _mm_set1_ps(0.5f);
-    __m128 px =
-        _mm_add_ps(_mm_cvtepi32_ps(_mm_add_epi32(_mm_set1_epi32(x), _mm_setr_epi32(0, 1, 2, 3))), half);
-    float py = (float)y + 0.5f;
-    __m128 t = zero;
-    if (lengthSquared > 0.0f) {
-        __m128 along = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(px, _mm_set1_ps(shape->from.x)), _mm_set1_ps(dx)),
-                                  _mm_set1_ps((py - shape->from.y) * dy));
-        t = _mm_min_ps(_mm_max_ps(_mm_div_ps(along, _mm_set1_ps(lengthSquared)), zero), one);
-    }
-    __m128 ox = _mm_sub_ps(_mm_add_ps(_mm_set1_ps(shape->from.x), _mm_mul_ps(_mm_set1_ps(dx), t)), px);
-    __m128 oy =
-        _mm_sub_ps(_mm_add_ps(_mm_set1_ps(shape->from.y), _mm_mul_ps(_mm_set1_ps(dy), t)), _mm_set1_ps(py));
-    __m128 radius = _mm_add_ps(_mm_set1_ps(shape->radiusFrom),
-                               _mm_mul_ps(_mm_set1_ps(shape->radiusTo - shape->radiusFrom), t));
-    __m128 d = _mm_sub_ps(_mm_sqrt_ps(_mm_add_ps(_mm_mul_ps(ox, ox), _mm_mul_ps(oy, oy))), radius);
-    __m128 cover = _mm_min_ps(_mm_max_ps(_mm_sub_ps(half, d), zero), one);
-    __m128i value = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(cover, _mm_set1_ps(255.0f)), half));
-    value = _mm_packs_epi32(value, value);
-    return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(value, value));
-}
-
-/**
  * @brief Adds one row of a filled capsule to a mask.
  * @param mask Target mask.
  * @param left First pixel in canvas coordinates; clipped to the mask.
@@ -318,18 +327,7 @@ static void rasterize_capsule_row(Mask *mask, int left, int right, int y, const 
     left = left < mask->x ? mask->x : left;
     right = right > mask->x + mask->width ? mask->x + mask->width : right;
     uint8_t *row = mask->coverage + (size_t)(y - mask->y) * mask->width - mask->x;
-    int x = left;
-    for (; x + 4 <= right; x += 4) {
-        uint32_t known;
-        memcpy(&known, row + x, sizeof known);
-        if (known == 0xFFFFFFFFu) {
-            continue;
-        }
-        __m128i cover = _mm_cvtsi32_si128((int)capsule_cover_four(shape, x, y));
-        known = (uint32_t)_mm_cvtsi128_si32(_mm_max_epu8(cover, _mm_cvtsi32_si128((int)known)));
-        memcpy(row + x, &known, sizeof known);
-    }
-    rasterize_run(row, y, x, right, capsule_distance, shape, -1.0f, 0.0f);
+    rasterize_run(row, y, left, right, capsule_distance, shape, -1.0f, 0.0f);
 }
 
 /**

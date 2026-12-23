@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 - Strokes and lines are rasterized four pixels at a time, also with identical pixels.
 - Filled rectangles and diamonds no longer add up pixels that lie fully inside the shape.
 - Hatched fills are computed four pixels at a time.
+- Ellipses, rounded rectangles and shadows are computed four pixels at a time as well.
 
 ### Fixed
 

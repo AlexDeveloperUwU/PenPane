@@ -315,6 +315,84 @@ static void test_hatch_matches_reference(void)
     }
 }
 
+/**
+ * @brief Signed distance to a rounded rectangle, straight from the definition.
+ */
+static float rect_reference(FloatRect box, float radius, float x, float y)
+{
+    float halfWidth = (box.right - box.left) * 0.5f;
+    float halfHeight = (box.bottom - box.top) * 0.5f;
+    float qx = fabsf(x - (box.left + halfWidth)) - (halfWidth - radius);
+    float qy = fabsf(y - (box.top + halfHeight)) - (halfHeight - radius);
+    float outsideX = qx > 0.0f ? qx : 0.0f;
+    float outsideY = qy > 0.0f ? qy : 0.0f;
+    float inside = qx > qy ? qx : qy;
+    return sqrtf(outsideX * outsideX + outsideY * outsideY) + (inside < 0.0f ? inside : 0.0f) - radius;
+}
+
+/**
+ * @brief Approximate signed distance to an ellipse, straight from the definition.
+ */
+static float ellipse_reference(FloatRect box, float x, float y)
+{
+    float radiusX = (box.right - box.left) * 0.5f;
+    float radiusY = (box.bottom - box.top) * 0.5f;
+    float nx = (x - (box.left + radiusX)) / radiusX;
+    float ny = (y - (box.top + radiusY)) / radiusY;
+    float k0 = sqrtf(nx * nx + ny * ny);
+    float k1 = sqrtf(nx / radiusX * (nx / radiusX) + ny / radiusY * (ny / radiusY));
+    return k1 < 1e-9f ? -(radiusX < radiusY ? radiusX : radiusY) : k0 * (k0 - 1.0f) / k1;
+}
+
+/**
+ * @brief Filled and stroked ellipses and rounded rectangles, and shadows, match their references. The ellipse
+ * distance is an approximation that is only used near the outline, so nothing is drawn beyond its reach.
+ */
+static void test_shapes_match_reference(void)
+{
+    uint32_t seed = 7;
+    for (int round = 0; round < 1000; round++) {
+        float left = (float)next_random(&seed, 300) * 0.5f - 60.0f;
+        float top = (float)next_random(&seed, 300) * 0.5f - 30.0f;
+        float width = 2.0f + (float)next_random(&seed, 300) * 0.5f;
+        float height = 2.0f + (float)next_random(&seed, 300) * 0.5f;
+        FloatRect box = {left, top, left + width, top + height};
+        Point center = {left + width * 0.5f, top + height * 0.5f};
+        float radius = (width < height ? width : height) * 0.25f;
+        float stroke = 1.0f + (float)(round % 13);
+        int kind = round % 5;
+        Mask mask;
+        assert(mask_create(&mask, -20, 10, SIDE, SIDE));
+        if (kind == 0) {
+            mask_add_ellipse_fill(&mask, center, width * 0.5f, height * 0.5f);
+        } else if (kind == 1) {
+            mask_add_ellipse_stroke(&mask, center, width * 0.5f, height * 0.5f, stroke);
+        } else if (kind == 2) {
+            mask_add_rect_fill(&mask, left, top, width, height, radius);
+        } else if (kind == 3) {
+            mask_add_rect_stroke(&mask, left, top, width, height, radius, stroke);
+        } else {
+            mask_add_rect_shadow(&mask, left, top, width, height, radius, stroke);
+        }
+        for (int i = 0; i < SIDE * SIDE; i++) {
+            float x = (float)(i % SIDE + mask.x) + 0.5f;
+            float y = (float)(i / SIDE + mask.y) + 0.5f;
+            float d = kind < 2 ? ellipse_reference(box, x, y) : rect_reference(box, radius, x, y);
+            float cover =
+                kind == 4 ? 0.5f - d / stroke : (kind % 2 == 1 ? stroke * 0.5f + 0.5f - fabsf(d) : 0.5f - d);
+            cover = cover < 0.0f ? 0.0f : (cover > 1.0f ? 1.0f : cover);
+            cover = kind == 4 ? cover * cover : cover;
+            float reach = kind == 1 ? stroke * 0.5f + 1.0f : 1.0f;
+            if (kind < 2 && (x < floorf(box.left - reach) || x > ceilf(box.right + reach) ||
+                             y < floorf(box.top - reach) || y > ceilf(box.bottom + reach))) {
+                cover = 0.0f;
+            }
+            assert(mask.coverage[i] == (uint8_t)(cover * 255.0f + 0.5f));
+        }
+        mask_destroy(&mask);
+    }
+}
+
 int main(void)
 {
     test_capsules_match_reference();
@@ -323,6 +401,7 @@ int main(void)
     test_blend_matches_reference();
     test_polygons_match_reference();
     test_hatch_matches_reference();
+    test_shapes_match_reference();
     printf("pixel tests passed\n");
     return 0;
 }
