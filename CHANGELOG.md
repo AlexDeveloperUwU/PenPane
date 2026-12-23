@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.1] - 2026-12-23
+
+### Changed
+
+- Drawing shapes and strokes skips pixels that are already covered and strokes outside the repainted area, so erasing among many drawings responds sooner.
+
 ## [0.12.0] - 2026-12-22
 
 ### Added

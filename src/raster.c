@@ -177,7 +177,8 @@ static inline __attribute__((always_inline)) void rect_span(const void *context,
 }
 
 /**
- * @brief Evaluates the distance field for a run of pixels of one row and keeps the maximum coverage.
+ * @brief Evaluates the distance field for a run of pixels of one row and keeps the maximum coverage; pixels
+ * that are already fully covered are skipped.
  * @param row Mask row pointer indexed by canvas x.
  * @param y Row in canvas coordinates.
  * @param from First pixel.
@@ -193,6 +194,9 @@ static inline __attribute__((always_inline)) void rasterize_run(uint8_t *row, in
                                                                 float shadowBlur)
 {
     for (int x = from; x < to; x++) {
+        if (row[x] == 255) {
+            continue;
+        }
         float d = distance(context, (float)x + 0.5f, (float)y + 0.5f);
         float cover;
         if (shadowBlur > 0.0f) {
@@ -341,6 +345,10 @@ void mask_add_capsule(Mask *mask, Point from, Point to, float radiusFrom, float 
 {
     CapsuleShape shape = {from, to, radiusFrom, radiusTo};
     float reach = (radiusFrom > radiusTo ? radiusFrom : radiusTo) + 1.0f;
+    if ((from.x > to.x ? from.x : to.x) + reach < (float)mask->x ||
+        (from.x < to.x ? from.x : to.x) - reach > (float)(mask->x + mask->width)) {
+        return;
+    }
     float minY = (from.y < to.y ? from.y : to.y) - reach;
     float maxY = (from.y > to.y ? from.y : to.y) + reach;
     int top = (int)floorf(minY);
