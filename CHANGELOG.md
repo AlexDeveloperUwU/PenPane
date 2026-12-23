@@ -17,11 +17,51 @@ All notable changes to this project are documented here. The format follows
 - Drawings and panels follow an attached window with a third of the processor time, and move in the same step.
 - Undoing and redoing a stroke repaints only the area of its ink; before, it was up to twelve times the pen width wider on each side.
 - Moving the pointer while drawing no longer recomputes the panels, which cannot change until the button is released.
-- The toolbar appears sooner at launch: the other panels are prepared right after it.
 
 ### Fixed
 
 - Repainting part of a text darkened the edges of its letters a little more each time, for example while erasing or moving something next to it.
+
+### Performance
+
+Simulated on a development PC (Ryzen 5 1600, 2560x1440 at 170 Hz) with PenPane limited to two processor cores; not measured on a slow computer. Medians of five alternating runs. Method and all numbers: [docs/measurements.md](https://github.com/AlexDeveloperUwU/PenPane/blob/main/docs/measurements.md).
+
+Time from moving the pointer to the picture being handed to Windows, and processor work for each pointer move:
+
+| Scenario | Median before | Median after | Slowest 5 percent before | Slowest 5 percent after | Processor work |
+|---|---|---|---|---|---|
+| Opaque stroke | 3.3 ms | 3.2 ms | 5.9 ms | 5.8 ms | -19% |
+| Translucent stroke | 7.3 ms | 3.2 ms | 18.3 ms | 5.8 ms | -94% |
+| Highlighter | 35.1 ms | 3.3 ms | 63.9 ms | 5.9 ms | -95% |
+| Opaque stroke over 500 drawings | 3.2 ms | 3.2 ms | 5.9 ms | 5.8 ms | -20% |
+| Highlighter over 500 drawings | 117 ms | 3.4 ms | 193 ms | 6.0 ms | -93% |
+| Drawing a rectangle over 500 drawings | 5.1 ms | 3.7 ms | 8.3 ms | 6.4 ms | -63% |
+| Moving among 500 drawings | 10.0 ms | 9.6 ms | 16.7 ms | 12.3 ms | -65% |
+| Resizing among 500 drawings | 15.0 ms | 9.7 ms | 23.0 ms | 12.4 ms | -48% |
+| Erasing among 500 drawings | 95.8 ms | 4.3 ms | 188 ms | 7.2 ms | -73% |
+| Laser | 4.9 ms | 4.3 ms | 8.2 ms | 7.2 ms | -34% |
+| Eraser trail | 3.6 ms | 3.4 ms | 6.2 ms | 6.1 ms | -31% |
+| Whiteboard pan with 500 drawings | 19.6 ms | 18.3 ms | 25.6 ms | 24.5 ms | -14% |
+| Following an attached window | 2.8 ms | 2.3 ms | 3.3 ms | 2.7 ms | -65% |
+
+Other actions, with 500 drawings on the screen:
+
+| Action | Before | After |
+|---|---|---|
+| Letting go of the pen | 107 ms | 35 ms |
+| Letting go of the highlighter | 117 ms | 0.6 ms |
+| Letting go of the eraser | 92 ms | 28 ms |
+| Undo | 2.3 ms | 0.5 ms |
+| Redo | 2.5 ms | 0.6 ms |
+| Undoing a clear | 158 ms | 52 ms |
+| Turning drawing off or on | 186 ms | 82 ms |
+| PNG export, time | 456 ms | 103 ms |
+| PNG export, peak memory | 89 MB | 38 MB |
+| PNG export, file size | 14.1 MB | 3.0 MB |
+| Copy as image, time | 461 ms | 114 ms |
+| Copy as image, peak memory | 89 MB | 50 MB |
+
+Unchanged: startup time, memory while drawing or hidden, and no processor time when idle. The program file is 8.7 KB larger.
 
 ## [0.12.0] - 2026-12-22
 
