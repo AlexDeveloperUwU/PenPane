@@ -66,10 +66,27 @@ static float ellipse_edge_distance(Point point, FloatRect box)
     return fabsf(k0 * (k0 - 1.0f) / k1);
 }
 
+/**
+ * @brief Cheap test that rules out most elements before their outline is examined.
+ * @param point Query point.
+ * @param box Geometric box of the element.
+ * @param reach Largest distance from the box that still counts as a hit.
+ * @return true when the point is too far away to hit.
+ */
+static bool far_from_box(Point point, FloatRect box, float reach)
+{
+    return point.x < box.left - reach || point.x > box.right + reach || point.y < box.top - reach ||
+           point.y > box.bottom + reach;
+}
+
 bool hit_element(const Element *element, Point point, float tolerance)
 {
     FloatRect box = element_box(element);
     float reach = element->style.width * 0.5f + tolerance;
+    float widest = element->type == ELEMENT_PEN ? pen_radius(element->style.width, 0.7f) + tolerance : reach;
+    if (element->type != ELEMENT_ELLIPSE && far_from_box(point, box, widest + 1.0f)) {
+        return false;
+    }
     switch (element->type) {
     case ELEMENT_RECTANGLE:
         if (element_is_filled(element) && inside_box(point, box)) {

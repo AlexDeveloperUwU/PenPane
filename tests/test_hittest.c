@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "../src/hittest.h"
+#include "../src/pen.h"
 
 /**
  * @brief Builds a two-point element with the default style.
@@ -111,8 +112,35 @@ static void test_handles(void)
     assert(hit_handle(&text, (Point){100, 100}) == HIT_HANDLE_NONE);
 }
 
+/**
+ * @brief The tolerance reaches past the box of an element by the same distance as before the box is checked.
+ */
+static void test_reach_outside_box(void)
+{
+    static const ElementType TYPES[] = {ELEMENT_RECTANGLE, ELEMENT_LINE, ELEMENT_ELLIPSE, ELEMENT_DIAMOND};
+    for (int i = 0; i < 4; i++) {
+        Element shape = make_shape(TYPES[i], 100, 150, 300, 150);
+        if (TYPES[i] != ELEMENT_LINE) {
+            shape.from.y = 100;
+            shape.to.y = 200;
+        }
+        float reach = shape.style.width * 0.5f + 8.0f;
+        assert(hit_element(&shape, (Point){300.0f + reach - 0.1f, 150}, 8.0f));
+        assert(!hit_element(&shape, (Point){300.0f + reach + 0.6f, 150}, 8.0f));
+    }
+    Style style = style_default();
+    style.width = 16;
+    Element dot = element_make(ELEMENT_PEN, &style);
+    assert(element_add_point(&dot, (PenPoint){100, 100, 0.5f}));
+    float reach = pen_radius(style.width, 0.7f) + 8.0f;
+    assert(hit_element(&dot, (Point){100, 100.0f + reach - 0.1f}, 8.0f));
+    assert(!hit_element(&dot, (Point){100, 100.0f + reach + 0.1f}, 8.0f));
+    element_free(&dot);
+}
+
 int main(void)
 {
+    test_reach_outside_box();
     test_ellipse();
     test_diamond();
     test_line_and_arrow();
