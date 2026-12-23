@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "png.h"
 
+#include <emmintrin.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -208,6 +209,36 @@ static void put_row(Writer *writer, const uint8_t *row, size_t length, const Cod
 }
 
 /**
+ * @brief Adds blocks of 16 bytes to the two Adler-32 sums, without reducing them.
+ * @param a Sum of the bytes.
+ * @param b Sum of the sums.
+ * @param data Bytes to add.
+ * @param length Multiple of 16, at most ADLER_RUN.
+ */
+static void adler_blocks(uint32_t *a, uint32_t *b, const uint8_t *data, size_t length)
+{
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i firstWeights = _mm_set_epi16(9, 10, 11, 12, 13, 14, 15, 16);
+    const __m128i lastWeights = _mm_set_epi16(1, 2, 3, 4, 5, 6, 7, 8);
+    __m128i sum = zero;
+    __m128i earlier = zero;
+    __m128i weighted = zero;
+    for (size_t i = 0; i < length; i += 16) {
+        __m128i bytes = _mm_loadu_si128((const __m128i *)(const void *)(data + i));
+        earlier = _mm_add_epi32(earlier, sum);
+        sum = _mm_add_epi32(sum, _mm_sad_epu8(bytes, zero));
+        weighted = _mm_add_epi32(weighted, _mm_madd_epi16(_mm_unpacklo_epi8(bytes, zero), firstWeights));
+        weighted = _mm_add_epi32(weighted, _mm_madd_epi16(_mm_unpackhi_epi8(bytes, zero), lastWeights));
+    }
+    __m128i total = _mm_add_epi32(_mm_slli_epi32(earlier, 4), weighted);
+    uint32_t parts[4];
+    _mm_storeu_si128((__m128i *)(void *)parts, total);
+    *b += *a * (uint32_t)length + parts[0] + parts[1] + parts[2] + parts[3];
+    _mm_storeu_si128((__m128i *)(void *)parts, sum);
+    *a += parts[0] + parts[2];
+}
+
+/**
  * @brief Updates an Adler-32 checksum.
  * @param adler Running checksum, initially 1.
  * @param data Bytes to add.
@@ -220,7 +251,9 @@ static uint32_t adler32_update(uint32_t adler, const uint8_t *data, size_t lengt
     uint32_t b = adler >> 16;
     while (length > 0) {
         size_t run = length < ADLER_RUN ? length : ADLER_RUN;
-        for (size_t i = 0; i < run; i++) {
+        size_t blocks = run / 16 * 16;
+        adler_blocks(&a, &b, data, blocks);
+        for (size_t i = blocks; i < run; i++) {
             a += data[i];
             b += a;
         }
@@ -284,6 +317,26 @@ static void chunk_end(Writer *writer, size_t start)
 }
 
 /**
+ * @brief Subtracts the row above; the PNG filter "up".
+ * @param filtered Receives the differences.
+ * @param current Row to filter.
+ * @param previous Row above.
+ * @param length Number of bytes.
+ */
+static void filter_up(uint8_t *filtered, const uint8_t *current, const uint8_t *previous, size_t length)
+{
+    size_t i = 0;
+    for (; i + 16 <= length; i += 16) {
+        __m128i here = _mm_loadu_si128((const __m128i *)(const void *)(current + i));
+        __m128i above = _mm_loadu_si128((const __m128i *)(const void *)(previous + i));
+        _mm_storeu_si128((__m128i *)(void *)(filtered + i), _mm_sub_epi8(here, above));
+    }
+    for (; i < length; i++) {
+        filtered[i] = (uint8_t)(current[i] - previous[i]);
+    }
+}
+
+/**
  * @brief Compresses every row into the open data chunk.
  * @param writer Writer to extend.
  * @param rows Zeroed scratch for three rows: previous, current and filtered.
@@ -313,9 +366,7 @@ static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBy
             return false;
         }
         source(user, y, current + 1);
-        for (size_t i = 1; i < rowBytes; i++) {
-            filtered[i] = (uint8_t)(current[i] - previous[i]);
-        }
+        filter_up(filtered + 1, current + 1, previous + 1, rowBytes - 1);
         adler = adler32_update(adler, filtered, rowBytes);
         put_row(writer, filtered, rowBytes, literals);
         uint8_t *swap = previous;
