@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../src/controller.h"
+#include "../src/render.h"
 #include "../src/trail.h"
 
 #define CANVAS_WIDTH 400
@@ -286,8 +287,89 @@ static void test_separate_strokes_are_not_joined(void)
     canvas_destroy(&canvas);
 }
 
+/**
+ * @brief Repaints what the controller reports and checks the picture against a full repaint of the same
+ * moment.
+ * @param controller Controller under test.
+ * @param canvas Canvas that is only ever repainted in parts.
+ * @param full Scratch canvas.
+ * @param now Clock used for fading.
+ * @return Repainted pixels.
+ */
+static long long repaint_and_compare(Controller *controller, Canvas *canvas, Canvas *full, uint32_t now)
+{
+    Dirty repaint;
+    Dirty direct;
+    long long pixels = 0;
+    controller_take_dirty(controller, &repaint, &direct);
+    for (int i = 0; i < repaint.partCount; i++) {
+        RECT part = repaint.parts[i];
+        render_scene(canvas, controller->scene, &part, 0);
+        controller_draw_overlays(controller, canvas, &part, now);
+        pixels += (long long)(part.right - part.left) * (part.bottom - part.top);
+    }
+    RECT all = {0, 0, CANVAS_WIDTH, CANVAS_HEIGHT};
+    render_scene(full, controller->scene, &all, 0);
+    controller_draw_overlays(controller, full, &all, now);
+    assert(memcmp(canvas->pixels, full->pixels, (size_t)CANVAS_WIDTH * CANVAS_HEIGHT * 4) == 0);
+    return pixels;
+}
+
+/**
+ * @brief Repainting a moving and fading trail piece by piece gives the same picture as repainting everything,
+ * and a curved laser touches fewer pixels than its bounds hold.
+ * @param tool Laser or eraser.
+ */
+static void test_pieces_match_full_repaint(Tool tool)
+{
+    Controller controller;
+    Scene scene;
+    Canvas canvas;
+    Canvas full;
+    scene_init(&scene);
+    controller_init(&controller);
+    assert(canvas_create(&canvas, CANVAS_WIDTH, CANVAS_HEIGHT) &&
+           canvas_create(&full, CANVAS_WIDTH, CANVAS_HEIGHT));
+    controller_attach(&controller, &scene, &canvas);
+    controller_set_tool(&controller, tool);
+    uint32_t now = 1000;
+    long long touched = 0;
+    long long bounds = 0;
+    for (int stroke = 0; stroke < 2; stroke++) {
+        for (int i = 0; i < 320; i++, now += 4) {
+            float angle = (float)i / 40.0f;
+            PointerSample sample = {
+                {200.0f + 180.0f * cosf(angle), 100.0f + 90.0f * sinf(angle * 1.3f)}, -1.0f, now, false};
+            if (i == 0) {
+                controller_pointer_down(&controller, &sample);
+            } else {
+                controller_pointer_move(&controller, &sample, true);
+            }
+            if (i % 5 == 0) {
+                controller_animate(&controller, now);
+            }
+            touched += repaint_and_compare(&controller, &canvas, &full, now);
+            RECT box = trail_bounds(tool == TOOL_LASER ? &controller.laser : &controller.eraser);
+            bounds += (long long)(box.right - box.left) * (box.bottom - box.top);
+        }
+        PointerSample up = {{200.0f, 100.0f}, -1.0f, now, false};
+        controller_pointer_up(&controller, &up);
+        for (int i = 0; i < 20; i++, now += 16) {
+            controller_animate(&controller, now);
+            repaint_and_compare(&controller, &canvas, &full, now);
+        }
+    }
+    assert(tool != TOOL_LASER || touched < bounds);
+    controller_destroy(&controller);
+    scene_destroy(&scene);
+    canvas_destroy(&canvas);
+    canvas_destroy(&full);
+}
+
 int main(void)
 {
+    test_pieces_match_full_repaint(TOOL_LASER);
+    test_pieces_match_full_repaint(TOOL_ERASER);
     test_separate_strokes_are_not_joined();
     test_short_stroke_fades_steadily();
     test_released_stroke_sweeps_tail_to_head();

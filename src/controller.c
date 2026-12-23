@@ -144,11 +144,11 @@ void controller_cancel(Controller *controller)
     drop_draft(controller);
     drop_before(controller);
     if (controller->laser.count > 0) {
-        repaint_add(controller, trail_bounds(&controller->laser));
+        trail_mark(&controller->laser, &controller->repaint);
         trail_clear(&controller->laser);
     }
     if (controller->eraser.count > 0) {
-        repaint_add(controller, trail_bounds(&controller->eraser));
+        trail_mark(&controller->eraser, &controller->repaint);
         trail_clear(&controller->eraser);
     }
     if (controller->laserDotVisible) {
@@ -347,9 +347,9 @@ static void move_laser_dot(Controller *controller, Point position)
  */
 static void extend_trail(Controller *controller, Trail *trail, Point position, uint32_t nowMs)
 {
-    repaint_add(controller, trail_bounds(trail));
+    trail_mark(trail, &controller->repaint);
     trail_add(trail, position, nowMs);
-    repaint_add(controller, trail_bounds(trail));
+    trail_mark(trail, &controller->repaint);
 }
 
 /**
@@ -634,17 +634,17 @@ void controller_pointer_up(Controller *controller, const PointerSample *sample)
             scene_commit(controller->scene);
             controller->selected = -1;
         }
-        repaint_add(controller, trail_bounds(&controller->eraser));
+        trail_mark(&controller->eraser, &controller->repaint);
         trail_clear(&controller->eraser);
         controller->toolFinished = true;
         break;
     }
     case INTERACTION_LASER:
         controller->toolFinished = true;
-        repaint_add(controller, trail_bounds(&controller->laser));
+        trail_mark(&controller->laser, &controller->repaint);
         trail_settle(&controller->laser, sample->timeMs);
         trail_release(&controller->laser);
-        repaint_add(controller, trail_bounds(&controller->laser));
+        trail_mark(&controller->laser, &controller->repaint);
         break;
     case INTERACTION_NONE:
         break;
@@ -808,11 +808,11 @@ bool controller_animate(Controller *controller, uint32_t nowMs)
     Trail *trails[2] = {&controller->laser, &controller->eraser};
     for (int i = 0; i < 2; i++) {
         if (trails[i]->count > 0) {
-            repaint_add(controller, trail_bounds(trails[i]));
+            trail_mark(trails[i], &controller->repaint);
             if (trail_prune(trails[i], nowMs)) {
                 alive = true;
             }
-            repaint_add(controller, trail_bounds(trails[i]));
+            trail_mark(trails[i], &controller->repaint);
         }
     }
     return alive;

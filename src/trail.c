@@ -15,6 +15,7 @@
 #define TRAIL_LASER_STREAMLINE 0.4f
 #define TRAIL_ERASER_STREAMLINE 0.2f
 #define TRAIL_RELEASE_SPAN_MS 400u
+#define TRAIL_PIECE 24
 
 void trail_init(Trail *trail, float maxRadius, uint32_t lifetimeMs, Color color, bool laser)
 {
@@ -108,6 +109,28 @@ RECT trail_bounds(const Trail *trail)
         box.bottom = p.y > box.bottom ? p.y : box.bottom;
     }
     return rect_from_float(box, reach);
+}
+
+void trail_mark(const Trail *trail, Dirty *dirty)
+{
+    float reach = trail->maxRadius + 2.0f;
+    FloatRect box = {0};
+    bool open = false;
+    for (int i = 0; i < trail->count; i++) {
+        int index = trail_index(trail, i);
+        Point p = trail->points[index].position;
+        if (open) {
+            box = float_rect_from_points((Point){fminf(box.left, p.x), fminf(box.top, p.y)},
+                                         (Point){fmaxf(box.right, p.x), fmaxf(box.bottom, p.y)});
+        } else {
+            box = float_rect_from_points(p, p);
+            open = true;
+        }
+        if (index % TRAIL_PIECE == 0 || i == trail->count - 1) {
+            dirty_add(dirty, rect_from_float(box, reach));
+            box = float_rect_from_points(p, p);
+        }
+    }
 }
 
 /**

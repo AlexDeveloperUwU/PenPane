@@ -118,6 +118,14 @@ void trail_clear(Trail *trail);
 RECT trail_bounds(const Trail *trail);
 
 /**
+ * @brief Adds the area of the trail to a dirty region in short pieces, as a curved trail fills little of its
+ * bounds.
+ * @param trail Trail to measure.
+ * @param dirty Region to grow.
+ */
+void trail_mark(const Trail *trail, Dirty *dirty);
+
+/**
  * @brief Pixel bounds of the laser pointer dot.
  * @param center Dot center.
  * @return Bounding rectangle including the glow.

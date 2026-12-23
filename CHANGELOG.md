@@ -30,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - The toolbar appears sooner at launch: the other panels are prepared right after it.
 - Erasing across a full drawing repaints only the areas that changed, not everything between them.
 - Exporting to PNG or the clipboard is a little faster again.
+- The laser and the eraser trail use less CPU, as only the area along the trail is repainted.
 
 ### Fixed
 
