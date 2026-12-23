@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - Drawing shapes and strokes skips pixels that are already covered and strokes outside the repainted area, so erasing among many drawings responds sooner.
 
+### Fixed
+
+- Repainting part of a text darkened the edges of its letters a little more each time, for example while erasing or moving something next to it.
+
 ## [0.12.0] - 2026-12-22
 
 ### Added

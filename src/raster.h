@@ -122,6 +122,13 @@ void mask_add_rect_shadow(Mask *mask, float left, float top, float width, float 
                           float blur);
 
 /**
+ * @brief Drops the part of a mask outside a rectangle, reusing its buffer.
+ * @param mask Mask to cut down.
+ * @param area Rectangle to keep; must lie inside the mask.
+ */
+void mask_crop(Mask *mask, RECT area);
+
+/**
  * @brief Blends a mask onto a canvas and leaves the mask unchanged.
  * @param canvas Target canvas.
  * @param mask Source coverage.

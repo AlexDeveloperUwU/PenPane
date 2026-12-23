@@ -525,6 +525,21 @@ void mask_add_rect_shadow(Mask *mask, float left, float top, float width, float 
                    (int)ceilf(top + height + blur), &shape, -1.0f, blur);
 }
 
+void mask_crop(Mask *mask, RECT area)
+{
+    int width = area.right - area.left;
+    int height = area.bottom - area.top;
+    const uint8_t *source =
+        mask->coverage + (size_t)(area.top - mask->y) * mask->width + (area.left - mask->x);
+    for (int y = 0; y < height; y++) {
+        memmove(mask->coverage + (size_t)y * width, source + (size_t)y * mask->width, (size_t)width);
+    }
+    mask->x = area.left;
+    mask->y = area.top;
+    mask->width = width;
+    mask->height = height;
+}
+
 void mask_blend(Canvas *canvas, const Mask *mask, Color color)
 {
     canvas_blend_coverage(canvas, mask->x, mask->y, mask->coverage, mask->width, mask->height, color);

@@ -394,6 +394,7 @@ static void render_text(Canvas *canvas, const Element *element, RECT area)
     RECT textArea = {mask.x, mask.y, mask.x + mask.width, mask.y + mask.height};
     RECT visible;
     if (rect_intersect(textArea, area, &visible)) {
+        mask_crop(&mask, visible);
         mask_blend(canvas, &mask, with_opacity(element->style.stroke, element));
     }
     mask_destroy(&mask);
@@ -420,6 +421,7 @@ static void render_shape_label(Canvas *canvas, const Element *element, RECT area
     RECT textArea = {mask.x, mask.y, mask.x + mask.width, mask.y + mask.height};
     RECT visible;
     if (rect_intersect(textArea, area, &visible)) {
+        mask_crop(&mask, visible);
         mask_blend(canvas, &mask, with_opacity(element->style.stroke, element));
     }
     mask_destroy(&mask);

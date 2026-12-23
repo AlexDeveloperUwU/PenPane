@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../src/canvas.h"
 #include "../src/element.h"
@@ -208,8 +209,41 @@ static void test_canvas_scroll(void)
     }
 }
 
+/**
+ * @brief Checks that repainting part of a text leaves the rest untouched, as edges would darken otherwise.
+ */
+static void test_partial_repaint_matches_full(void)
+{
+    Canvas full;
+    Canvas partial;
+    assert(canvas_create(&full, CANVAS_SIZE, CANVAS_SIZE) &&
+           canvas_create(&partial, CANVAS_SIZE, CANVAS_SIZE));
+    Style style = style_default();
+    style.fontSize = 28;
+    Scene scene;
+    scene_init(&scene);
+    Element text = element_make(ELEMENT_TEXT, &style);
+    text.from = (Point){10.0f, 20.0f};
+    text.fontSize = 36;
+    Element label = element_make(ELEMENT_RECTANGLE, &style);
+    label.from = (Point){20.0f, 90.0f};
+    label.to = (Point){180.0f, 180.0f};
+    assert(element_set_text(&text, L"Sample") && element_set_text(&label, L"Label"));
+    assert(scene_add(&scene, &text) && scene_add(&scene, &label));
+    RECT all = canvas_area(&full);
+    render_scene(&full, &scene, &all, 0);
+    render_scene(&partial, &scene, &all, 0);
+    RECT part = {60, 30, 110, 140};
+    render_scene(&partial, &scene, &part, 0);
+    assert(memcmp(full.pixels, partial.pixels, sizeof(uint32_t) * CANVAS_SIZE * CANVAS_SIZE) == 0);
+    scene_destroy(&scene);
+    canvas_destroy(&full);
+    canvas_destroy(&partial);
+}
+
 int main(void)
 {
+    test_partial_repaint_matches_full();
     test_canvas_scroll();
     test_origin_shifts_drawing();
     test_shape_label();
