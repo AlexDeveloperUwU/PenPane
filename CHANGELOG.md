@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Moving the pointer while drawing no longer recomputes the panels, which cannot change until the button is released.
 - Following an attached window moves the drawings without sending their pixels to the screen again.
 - The panels around an attached window move together in one step.
+- PNG files and copies are compressed: saving takes less than half the time and memory, and files of typical drawings are several times smaller.
 
 ### Fixed
 

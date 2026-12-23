@@ -1,36 +1,80 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "png.h"
 
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define STORED_BLOCK_MAX 65535u
+#define PIXEL_BYTES 4
+#define FILTER_UP 2
+#define MATCH_MIN 3
+#define MATCH_MAX 258
+#define DISTANCE_CODE_4 3u
+#define DISTANCE_BITS 5
+#define ADLER_BASE 65521u
+#define ADLER_RUN 5552u
+#define ROW_ALIGN 16u
+#define FIRST_CAPACITY 65536u
+#define TAIL_BYTES 64u
+
+/** @brief Growing output with a bit buffer for deflate codes. */
+typedef struct Writer {
+    uint8_t *data;
+    size_t size;
+    size_t capacity;
+    uint64_t bits;
+    int bitCount;
+} Writer;
+
+/** @brief Deflate code with its bits already reversed for output. */
+typedef struct Code {
+    uint16_t bits;
+    uint16_t length;
+} Code;
 
 /**
- * @brief Updates a CRC-32 checksum.
- * @param crc Running checksum, initially 0.
- * @param data Bytes to add.
- * @param length Number of bytes.
- * @return New checksum.
+ * @brief Makes room for more bytes.
+ * @param writer Writer to grow.
+ * @param extra Bytes that must fit.
+ * @return false when memory ran out; the data so far stays valid.
  */
-static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length)
+static bool writer_reserve(Writer *writer, size_t extra)
 {
-    crc = ~crc;
-    for (size_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) {
-            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(crc & 1u)));
-        }
+    size_t needed = writer->size + extra;
+    if (needed <= writer->capacity) {
+        return true;
     }
-    return ~crc;
+    size_t capacity = writer->capacity ? writer->capacity : FIRST_CAPACITY;
+    while (capacity < needed) {
+        capacity *= 2;
+    }
+    uint8_t *grown = realloc(writer->data, capacity);
+    if (!grown) {
+        return false;
+    }
+    writer->data = grown;
+    writer->capacity = capacity;
+    return true;
 }
 
 /**
- * @brief Appends big-endian 32-bit value.
+ * @brief Appends bytes; the room must have been reserved.
+ * @param writer Writer to extend.
+ * @param bytes Bytes to append.
+ * @param count Number of bytes.
+ */
+static void put_bytes(Writer *writer, const void *bytes, size_t count)
+{
+    memcpy(writer->data + writer->size, bytes, count);
+    writer->size += count;
+}
+
+/**
+ * @brief Writes a big-endian 32-bit value.
  * @param out Destination buffer.
  * @param value Value to write.
  */
-static void put_u32(uint8_t *out, uint32_t value)
+static void store_u32(uint8_t *out, uint32_t value)
 {
     out[0] = (uint8_t)(value >> 24);
     out[1] = (uint8_t)(value >> 16);
@@ -39,81 +83,280 @@ static void put_u32(uint8_t *out, uint32_t value)
 }
 
 /**
- * @brief Writes one PNG chunk.
- * @param out Destination buffer with room for length + 12 bytes.
- * @param type Four-character chunk type.
- * @param data Chunk payload.
- * @param length Payload length.
- * @return Number of bytes written.
+ * @brief Appends bits, lowest first; the room must have been reserved.
+ * @param writer Writer to extend.
+ * @param bits Bits to append.
+ * @param count Number of bits, at most 32.
  */
-static size_t put_chunk(uint8_t *out, const char *type, const uint8_t *data, size_t length)
+static void put_bits(Writer *writer, uint32_t bits, int count)
 {
-    put_u32(out, (uint32_t)length);
-    memcpy(out + 4, type, 4);
-    if (length) {
-        memcpy(out + 8, data, length);
+    writer->bits |= (uint64_t)bits << writer->bitCount;
+    writer->bitCount += count;
+    while (writer->bitCount >= 8) {
+        writer->data[writer->size++] = (uint8_t)writer->bits;
+        writer->bits >>= 8;
+        writer->bitCount -= 8;
     }
-    uint32_t crc = crc32_update(0, out + 4, length + 4);
-    put_u32(out + 8 + length, crc);
-    return length + 12;
 }
 
-uint8_t *png_encode_rgba(const uint8_t *rgba, int width, int height, size_t *size)
+/**
+ * @brief Gives the fixed deflate code of a literal or length symbol.
+ * @param symbol Symbol, 0 to 287.
+ * @return Code ready for put_bits.
+ */
+static Code fixed_code(uint32_t symbol)
 {
-    size_t rowBytes = (size_t)width * 4 + 1;
-    size_t rawSize = rowBytes * (size_t)height;
-    size_t blocks = (rawSize + STORED_BLOCK_MAX - 1) / STORED_BLOCK_MAX;
-    size_t zlibSize = 2 + rawSize + blocks * 5 + 4;
-    uint8_t *raw = calloc(rawSize ? rawSize : 1, 1);
-    uint8_t *png = malloc(8 + 25 + zlibSize + 12 + 12);
-    uint8_t *zlib = malloc(zlibSize);
-    if (!raw || !png || !zlib) {
-        free(raw);
-        free(png);
-        free(zlib);
+    uint32_t value;
+    int length;
+    if (symbol < 144) {
+        value = 0x30 + symbol;
+        length = 8;
+    } else if (symbol < 256) {
+        value = 0x190 + symbol - 144;
+        length = 9;
+    } else if (symbol < 280) {
+        value = symbol - 256;
+        length = 7;
+    } else {
+        value = 0xC0 + symbol - 280;
+        length = 8;
+    }
+    Code code = {0, (uint16_t)length};
+    for (int i = 0; i < length; i++) {
+        code.bits = (uint16_t)(code.bits << 1 | ((value >> i) & 1));
+    }
+    return code;
+}
+
+/**
+ * @brief Appends a repetition of the previous pixel.
+ * @param writer Writer to extend.
+ * @param length Repeated bytes, MATCH_MIN to MATCH_MAX.
+ */
+static void put_match(Writer *writer, int length)
+{
+    uint32_t rest = (uint32_t)(length - MATCH_MIN);
+    uint32_t symbol = 257 + rest;
+    int extra = 0;
+    if (length == MATCH_MAX) {
+        symbol = 285;
+    } else if (rest >= 8) {
+        while (rest >> (extra + 3)) {
+            extra++;
+        }
+        symbol = 257 + ((uint32_t)extra << 2) + (rest >> extra);
+    }
+    Code code = fixed_code(symbol);
+    put_bits(writer, code.bits, code.length);
+    if (length != MATCH_MAX && extra > 0) {
+        put_bits(writer, rest & ((1u << extra) - 1), extra);
+    }
+    uint32_t distance = 0;
+    for (int i = 0; i < DISTANCE_BITS; i++) {
+        distance = distance << 1 | ((DISTANCE_CODE_4 >> i) & 1);
+    }
+    put_bits(writer, distance, DISTANCE_BITS);
+}
+
+/**
+ * @brief Counts how many bytes repeat the pixel before them.
+ * @param row Filtered row.
+ * @param from First byte to test, at least PIXEL_BYTES.
+ * @param end Row length.
+ * @return Length of the repetition, at most MATCH_MAX.
+ */
+static int repeat_length(const uint8_t *row, size_t from, size_t end)
+{
+    size_t limit = end - from < MATCH_MAX ? end - from : MATCH_MAX;
+    size_t length = 0;
+    while (length + 8 <= limit) {
+        uint64_t here;
+        uint64_t before;
+        memcpy(&here, row + from + length, sizeof here);
+        memcpy(&before, row + from + length - PIXEL_BYTES, sizeof before);
+        if (here != before) {
+            break;
+        }
+        length += 8;
+    }
+    while (length < limit && row[from + length] == row[from + length - PIXEL_BYTES]) {
+        length++;
+    }
+    return (int)length;
+}
+
+/**
+ * @brief Compresses one filtered row; the room must have been reserved.
+ * @param writer Writer to extend.
+ * @param row Filtered row with its filter byte.
+ * @param length Row length in bytes.
+ * @param literals Codes of the 256 literals.
+ */
+static void put_row(Writer *writer, const uint8_t *row, size_t length, const Code *literals)
+{
+    size_t at = 0;
+    while (at < length) {
+        int repeat = at >= PIXEL_BYTES ? repeat_length(row, at, length) : 0;
+        if (repeat >= MATCH_MIN) {
+            put_match(writer, repeat);
+            at += (size_t)repeat;
+        } else {
+            put_bits(writer, literals[row[at]].bits, literals[row[at]].length);
+            at++;
+        }
+    }
+}
+
+/**
+ * @brief Updates an Adler-32 checksum.
+ * @param adler Running checksum, initially 1.
+ * @param data Bytes to add.
+ * @param length Number of bytes.
+ * @return New checksum.
+ */
+static uint32_t adler32_update(uint32_t adler, const uint8_t *data, size_t length)
+{
+    uint32_t a = adler & 0xFFFF;
+    uint32_t b = adler >> 16;
+    while (length > 0) {
+        size_t run = length < ADLER_RUN ? length : ADLER_RUN;
+        for (size_t i = 0; i < run; i++) {
+            a += data[i];
+            b += a;
+        }
+        a %= ADLER_BASE;
+        b %= ADLER_BASE;
+        data += run;
+        length -= run;
+    }
+    return b << 16 | a;
+}
+
+/**
+ * @brief Computes the CRC-32 of a buffer.
+ * @param data Bytes to check.
+ * @param length Number of bytes.
+ * @return Checksum.
+ */
+static uint32_t crc32_of(const uint8_t *data, size_t length)
+{
+    uint32_t table[256];
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t value = i;
+        for (int bit = 0; bit < 8; bit++) {
+            value = (value >> 1) ^ (0xEDB88320u & (0u - (value & 1u)));
+        }
+        table[i] = value;
+    }
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; i++) {
+        crc = (crc >> 8) ^ table[(crc ^ data[i]) & 0xFF];
+    }
+    return ~crc;
+}
+
+/**
+ * @brief Starts a chunk whose length is not known yet; the room must have been reserved.
+ * @param writer Writer to extend.
+ * @param type Four-character chunk type.
+ * @return Position to hand to chunk_end.
+ */
+static size_t chunk_begin(Writer *writer, const char *type)
+{
+    size_t start = writer->size;
+    writer->size += 4;
+    put_bytes(writer, type, 4);
+    return start;
+}
+
+/**
+ * @brief Fills in the length and appends the checksum; the room must have been reserved.
+ * @param writer Writer to extend.
+ * @param start Result of chunk_begin.
+ */
+static void chunk_end(Writer *writer, size_t start)
+{
+    uint8_t *chunk = writer->data + start;
+    size_t payload = writer->size - start - 8;
+    store_u32(chunk, (uint32_t)payload);
+    store_u32(writer->data + writer->size, crc32_of(chunk + 4, payload + 4));
+    writer->size += 4;
+}
+
+/**
+ * @brief Compresses every row into the open data chunk.
+ * @param writer Writer to extend.
+ * @param rows Zeroed scratch for three rows: previous, current and filtered.
+ * @param stride Distance between those rows in bytes.
+ * @param rowBytes Row length including the filter byte.
+ * @param height Number of rows.
+ * @param source Row source.
+ * @param user Pointer for the row source.
+ * @return false when memory ran out.
+ */
+static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBytes, int height,
+                      PngRowSource source, void *user)
+{
+    Code literals[256];
+    for (uint32_t i = 0; i < 256; i++) {
+        literals[i] = fixed_code(i);
+    }
+    uint8_t *previous = rows;
+    uint8_t *current = rows + stride;
+    uint8_t *filtered = rows + 2 * stride;
+    uint32_t adler = 1;
+    put_bytes(writer, "\x78\x01", 2);
+    put_bits(writer, 3, 3);
+    filtered[0] = FILTER_UP;
+    for (int y = 0; y < height; y++) {
+        if (!writer_reserve(writer, rowBytes + rowBytes / 8 + TAIL_BYTES)) {
+            return false;
+        }
+        source(user, y, current + 1);
+        for (size_t i = 1; i < rowBytes; i++) {
+            filtered[i] = (uint8_t)(current[i] - previous[i]);
+        }
+        adler = adler32_update(adler, filtered, rowBytes);
+        put_row(writer, filtered, rowBytes, literals);
+        uint8_t *swap = previous;
+        previous = current;
+        current = swap;
+    }
+    put_bits(writer, 0, 7);
+    put_bits(writer, 0, (8 - writer->bitCount) % 8);
+    store_u32(writer->data + writer->size, adler);
+    writer->size += 4;
+    return true;
+}
+
+uint8_t *png_encode(int width, int height, PngRowSource source, void *user, size_t *size)
+{
+    size_t rowBytes = (size_t)width * PIXEL_BYTES + 1;
+    size_t stride = (rowBytes + 2 * ROW_ALIGN - 1) / ROW_ALIGN * ROW_ALIGN;
+    uint8_t *rows = calloc(3, stride);
+    Writer writer = {0};
+    if (!rows || !writer_reserve(&writer, FIRST_CAPACITY)) {
+        free(rows);
         return NULL;
     }
-    for (int y = 0; y < height; y++) {
-        raw[(size_t)y * rowBytes] = 0;
-        memcpy(raw + (size_t)y * rowBytes + 1, rgba + (size_t)y * width * 4, (size_t)width * 4);
+    static const uint8_t FORMAT[5] = {8, 6, 0, 0, 0};
+    uint8_t dimensions[8];
+    store_u32(dimensions, (uint32_t)width);
+    store_u32(dimensions + 4, (uint32_t)height);
+    put_bytes(&writer, "\x89PNG\r\n\x1A\n", 8);
+    size_t chunk = chunk_begin(&writer, "IHDR");
+    put_bytes(&writer, dimensions, sizeof dimensions);
+    put_bytes(&writer, FORMAT, sizeof FORMAT);
+    chunk_end(&writer, chunk);
+    chunk = chunk_begin(&writer, "IDAT");
+    bool complete = put_image(&writer, rows + PIXEL_BYTES - 1, stride, rowBytes, height, source, user);
+    free(rows);
+    if (!complete) {
+        free(writer.data);
+        return NULL;
     }
-    size_t position = 0;
-    zlib[position++] = 0x78;
-    zlib[position++] = 0x01;
-    uint32_t a = 1;
-    uint32_t b = 0;
-    for (size_t i = 0; i < rawSize; i++) {
-        a = (a + raw[i]) % 65521u;
-        b = (b + a) % 65521u;
-    }
-    for (size_t offset = 0; offset < rawSize; offset += STORED_BLOCK_MAX) {
-        size_t chunk = rawSize - offset < STORED_BLOCK_MAX ? rawSize - offset : STORED_BLOCK_MAX;
-        zlib[position++] = offset + chunk >= rawSize ? 1 : 0;
-        zlib[position++] = (uint8_t)chunk;
-        zlib[position++] = (uint8_t)(chunk >> 8);
-        zlib[position++] = (uint8_t)~chunk;
-        zlib[position++] = (uint8_t)(~chunk >> 8);
-        memcpy(zlib + position, raw + offset, chunk);
-        position += chunk;
-    }
-    put_u32(zlib + position, (b << 16) | a);
-    position += 4;
-
-    static const uint8_t SIGNATURE[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    size_t total = 0;
-    memcpy(png, SIGNATURE, 8);
-    total += 8;
-    uint8_t header[13];
-    put_u32(header, (uint32_t)width);
-    put_u32(header + 4, (uint32_t)height);
-    header[8] = 8;
-    header[9] = 6;
-    header[10] = header[11] = header[12] = 0;
-    total += put_chunk(png + total, "IHDR", header, 13);
-    total += put_chunk(png + total, "IDAT", zlib, position);
-    total += put_chunk(png + total, "IEND", NULL, 0);
-    free(raw);
-    free(zlib);
-    *size = total;
-    return png;
+    chunk_end(&writer, chunk);
+    chunk_end(&writer, chunk_begin(&writer, "IEND"));
+    *size = writer.size;
+    return writer.data;
 }

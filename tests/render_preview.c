@@ -25,8 +25,37 @@
 #define LUMA_BACKDROP 18.0f
 #define LUMA_STROKE 211.0f
 
+/** @brief Magnified rectangle of a canvas being saved. */
+typedef struct Crop {
+    const Canvas *canvas;
+    int left;
+    int top;
+    int width;
+    int zoom;
+} Crop;
+
 /**
- * @brief Saves a rectangle of a canvas as an uncompressed PNG, optionally magnified.
+ * @brief Row source for the PNG encoder that repeats pixels to magnify them.
+ * @param user Crop to read.
+ * @param y Output row.
+ * @param rgba Receives the row, fully opaque.
+ */
+static void crop_row(void *user, int y, uint8_t *rgba)
+{
+    const Crop *crop = user;
+    for (int x = 0; x < crop->width * crop->zoom; x++) {
+        int sx = crop->left + x / crop->zoom;
+        int sy = crop->top + y / crop->zoom;
+        uint32_t pixel = crop->canvas->pixels[(size_t)sy * crop->canvas->width + sx];
+        rgba[x * 4] = (uint8_t)(pixel >> 16);
+        rgba[x * 4 + 1] = (uint8_t)(pixel >> 8);
+        rgba[x * 4 + 2] = (uint8_t)pixel;
+        rgba[x * 4 + 3] = 0xFF;
+    }
+}
+
+/**
+ * @brief Saves a rectangle of a canvas as a PNG, optionally magnified.
  * @param canvas Source canvas, treated as opaque.
  * @param path Output file path.
  * @param left Left of the rectangle.
@@ -39,27 +68,9 @@
 static bool save_png(const Canvas *canvas, const char *path, int left, int top, int width, int height,
                      int zoom)
 {
-    int outWidth = width * zoom;
-    int outHeight = height * zoom;
-    uint8_t *rgba = malloc((size_t)outWidth * (size_t)outHeight * 4);
-    if (!rgba) {
-        return false;
-    }
-    for (int y = 0; y < outHeight; y++) {
-        uint8_t *row = rgba + (size_t)y * (size_t)outWidth * 4;
-        for (int x = 0; x < outWidth; x++) {
-            int sx = left + x / zoom;
-            int sy = top + y / zoom;
-            uint32_t pixel = canvas->pixels[(size_t)sy * canvas->width + sx];
-            row[x * 4] = (uint8_t)(pixel >> 16);
-            row[x * 4 + 1] = (uint8_t)(pixel >> 8);
-            row[x * 4 + 2] = (uint8_t)pixel;
-            row[x * 4 + 3] = 0xFF;
-        }
-    }
+    Crop crop = {canvas, left, top, width, zoom};
     size_t pngSize = 0;
-    uint8_t *png = png_encode_rgba(rgba, outWidth, outHeight, &pngSize);
-    free(rgba);
+    uint8_t *png = png_encode(width * zoom, height * zoom, crop_row, &crop, &pngSize);
     if (!png) {
         return false;
     }

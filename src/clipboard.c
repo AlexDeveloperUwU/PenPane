@@ -47,71 +47,127 @@ static bool clipboard_put(UINT format, HGLOBAL handle)
     return true;
 }
 
+/** @brief Part of a canvas being exported. */
+typedef struct Export {
+    const Canvas *canvas;
+    RECT region;
+    bool opaqueBackdrop;
+} Export;
+
 /**
- * @brief Converts a canvas region to straight-alpha RGBA rows.
- * @param canvas Source canvas holding premultiplied pixels.
- * @param region Region to convert; clipped to the canvas.
- * @param opaqueBackdrop true to force full alpha.
- * @param outWidth Receives the width of the clipped region.
- * @param outHeight Receives the height of the clipped region.
- * @return Newly allocated rows, or NULL when the region is empty or memory ran out.
+ * @brief Clips a region to its canvas.
+ * @param canvas Canvas the region belongs to.
+ * @param region Region to clip in place.
+ * @return false when nothing is left.
  */
-static uint8_t *region_to_rgba(const Canvas *canvas, RECT region, bool opaqueBackdrop, int *outWidth,
-                               int *outHeight)
+static bool clip_region(const Canvas *canvas, RECT *region)
 {
-    if (region.left < 0)
-        region.left = 0;
-    if (region.top < 0)
-        region.top = 0;
-    if (region.right > canvas->width)
-        region.right = canvas->width;
-    if (region.bottom > canvas->height)
-        region.bottom = canvas->height;
-    int width = region.right - region.left;
-    int height = region.bottom - region.top;
-    if (width <= 0 || height <= 0) {
-        return NULL;
-    }
-    uint8_t *rgba = malloc((size_t)width * (size_t)height * 4);
-    if (!rgba) {
-        return NULL;
-    }
-    for (int y = 0; y < height; y++) {
-        const uint32_t *row = canvas->pixels + (size_t)(region.top + y) * canvas->width + region.left;
-        uint8_t *out = rgba + (size_t)y * width * 4;
-        for (int x = 0; x < width; x++) {
-            uint32_t pixel = row[x];
-            uint32_t alpha = opaqueBackdrop ? 255 : pixel >> 24;
-            uint32_t red = (pixel >> 16) & 0xFF;
-            uint32_t green = (pixel >> 8) & 0xFF;
-            uint32_t blue = pixel & 0xFF;
-            if (!opaqueBackdrop && alpha > 0 && alpha < 255) {
-                red = red * 255 / alpha;
-                green = green * 255 / alpha;
-                blue = blue * 255 / alpha;
-            }
-            out[x * 4] = (uint8_t)(red > 255 ? 255 : red);
-            out[x * 4 + 1] = (uint8_t)(green > 255 ? 255 : green);
-            out[x * 4 + 2] = (uint8_t)(blue > 255 ? 255 : blue);
-            out[x * 4 + 3] = (uint8_t)alpha;
+    if (region->left < 0)
+        region->left = 0;
+    if (region->top < 0)
+        region->top = 0;
+    if (region->right > canvas->width)
+        region->right = canvas->width;
+    if (region->bottom > canvas->height)
+        region->bottom = canvas->height;
+    return region->right > region->left && region->bottom > region->top;
+}
+
+/**
+ * @brief Converts one row of the region to straight-alpha 0xAARRGGBB pixels.
+ * @param export Region being exported.
+ * @param y Row inside the region.
+ * @param out Receives one pixel per column.
+ */
+static void straight_row(const Export *export, int y, uint32_t *out)
+{
+    const Canvas *canvas = export->canvas;
+    const uint32_t *row =
+        canvas->pixels + (size_t)(export->region.top + y) * canvas->width + export->region.left;
+    int width = export->region.right - export->region.left;
+    for (int x = 0; x < width; x++) {
+        uint32_t pixel = row[x];
+        uint32_t alpha = pixel >> 24;
+        if (export->opaqueBackdrop) {
+            out[x] = pixel | 0xFF000000u;
+        } else if (alpha == 0 || alpha == 255) {
+            out[x] = pixel;
+        } else {
+            uint32_t red = ((pixel >> 16) & 0xFF) * 255 / alpha;
+            uint32_t green = ((pixel >> 8) & 0xFF) * 255 / alpha;
+            uint32_t blue = (pixel & 0xFF) * 255 / alpha;
+            out[x] = alpha << 24 | (red > 255 ? 255 : red) << 16 | (green > 255 ? 255 : green) << 8 |
+                     (blue > 255 ? 255 : blue);
         }
     }
-    *outWidth = width;
-    *outHeight = height;
-    return rgba;
+}
+
+/**
+ * @brief Row source that feeds the PNG encoder from the canvas.
+ * @param user Export to read.
+ * @param y Row inside the region.
+ * @param rgba Receives the row.
+ */
+static void png_row(void *user, int y, uint8_t *rgba)
+{
+    const Export *export = user;
+    uint32_t *pixels = (uint32_t *)(void *)rgba;
+    straight_row(export, y, pixels);
+    int width = export->region.right - export->region.left;
+    for (int x = 0; x < width; x++) {
+        uint32_t pixel = pixels[x];
+        pixels[x] = (pixel & 0xFF00FF00u) | (pixel & 0xFF) << 16 | ((pixel >> 16) & 0xFF);
+    }
+}
+
+/**
+ * @brief Encodes the region as PNG.
+ * @param export Region to encode.
+ * @param size Receives the PNG size in bytes.
+ * @return PNG data to release with free, or NULL.
+ */
+static uint8_t *export_png(Export *export, size_t *size)
+{
+    const RECT *region = &export->region;
+    return png_encode(region->right - region->left, region->bottom - region->top, png_row, export, size);
+}
+
+/**
+ * @brief Builds the bitmap version of the region for applications that do not read PNG.
+ * @param export Region to convert.
+ * @return Movable global handle or NULL.
+ */
+static HGLOBAL export_dib(const Export *export)
+{
+    int width = export->region.right - export->region.left;
+    int height = export->region.bottom - export->region.top;
+    BITMAPINFOHEADER header = canvas_dib_header(width, height);
+    HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE, sizeof header + (size_t)width * height * 4);
+    if (!handle) {
+        return NULL;
+    }
+    uint8_t *target = GlobalLock(handle);
+    if (!target) {
+        GlobalFree(handle);
+        return NULL;
+    }
+    memcpy(target, &header, sizeof header);
+    uint32_t *pixels = (uint32_t *)(void *)(target + sizeof header);
+    for (int y = 0; y < height; y++) {
+        straight_row(export, height - 1 - y, pixels + (size_t)y * width);
+    }
+    GlobalUnlock(handle);
+    return handle;
 }
 
 bool clipboard_save_region(const Canvas *canvas, RECT region, bool opaqueBackdrop, const wchar_t *path)
 {
-    int width;
-    int height;
-    uint8_t *rgba = region_to_rgba(canvas, region, opaqueBackdrop, &width, &height);
-    if (!rgba) {
+    if (!clip_region(canvas, &region)) {
         return false;
     }
+    Export export = {canvas, region, opaqueBackdrop};
     size_t pngSize = 0;
-    uint8_t *png = png_encode_rgba(rgba, width, height, &pngSize);
-    free(rgba);
+    uint8_t *png = export_png(&export, &pngSize);
     if (!png) {
         return false;
     }
@@ -131,38 +187,15 @@ bool clipboard_save_region(const Canvas *canvas, RECT region, bool opaqueBackdro
 
 bool clipboard_copy_region(HWND owner, const Canvas *canvas, RECT region, bool opaqueBackdrop)
 {
-    int width;
-    int height;
-    uint8_t *rgba = region_to_rgba(canvas, region, opaqueBackdrop, &width, &height);
-    if (!rgba) {
+    if (!clip_region(canvas, &region)) {
         return false;
     }
+    Export export = {canvas, region, opaqueBackdrop};
     size_t pngSize = 0;
-    uint8_t *png = png_encode_rgba(rgba, width, height, &pngSize);
-
-    size_t dibSize = sizeof(BITMAPINFOHEADER) + (size_t)width * height * 4;
-    uint8_t *dib = malloc(dibSize);
-    if (dib) {
-        BITMAPINFOHEADER header = canvas_dib_header(width, height);
-        memcpy(dib, &header, sizeof header);
-        uint8_t *pixels = dib + sizeof header;
-        for (int y = 0; y < height; y++) {
-            const uint8_t *source = rgba + (size_t)(height - 1 - y) * width * 4;
-            uint8_t *target = pixels + (size_t)y * width * 4;
-            for (int x = 0; x < width; x++) {
-                target[x * 4] = source[x * 4 + 2];
-                target[x * 4 + 1] = source[x * 4 + 1];
-                target[x * 4 + 2] = source[x * 4];
-                target[x * 4 + 3] = source[x * 4 + 3];
-            }
-        }
-    }
-    free(rgba);
-
+    uint8_t *png = export_png(&export, &pngSize);
     HGLOBAL pngHandle = png ? global_copy(png, pngSize) : NULL;
-    HGLOBAL dibHandle = dib ? global_copy(dib, dibSize) : NULL;
     free(png);
-    free(dib);
+    HGLOBAL dibHandle = export_dib(&export);
     if (!pngHandle && !dibHandle) {
         return false;
     }
