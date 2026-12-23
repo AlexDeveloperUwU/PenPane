@@ -302,6 +302,7 @@ static void place_docked(Ui *ui)
     DockSpace space = {ui->dockFrame, ui->dockWork, ui_px(ui->islands[PANEL_TOOLBAR].scale, DOCK_GAP),
                        ui->model.vertical};
     dock_place(&space, sizes, ui->dockPlace);
+    HDWP batch = BeginDeferWindowPos(PANEL_COUNT);
     for (int i = 0; i < PANEL_COUNT; i++) {
         Island *island = &ui->islands[i];
         int x = ui->dockPlace[i].x + ui->dockOffset[i].x;
@@ -312,8 +313,17 @@ static void place_docked(Ui *ui)
         }
         island->x = x;
         island->y = y;
-        if (island->shown) {
-            island_move_window(island);
+        if (island->shown && batch) {
+            batch = DeferWindowPos(batch, island->window, NULL, x - island->margin, y - island->margin, 0, 0,
+                                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    if (batch && EndDeferWindowPos(batch)) {
+        return;
+    }
+    for (int i = 0; i < PANEL_COUNT; i++) {
+        if (ui->islands[i].shown) {
+            island_move_window(&ui->islands[i]);
         }
     }
 }

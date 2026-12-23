@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Drawing with the laser no longer returns and requests its work memory again on every move.
 - Moving the pointer while drawing no longer recomputes the panels, which cannot change until the button is released.
 - Following an attached window moves the drawings without sending their pixels to the screen again.
+- The panels around an attached window move together in one step.
 
 ### Fixed
 
