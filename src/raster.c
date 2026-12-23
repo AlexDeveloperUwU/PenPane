@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "raster.h"
 
+#include <emmintrin.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -268,17 +269,67 @@ static inline __attribute__((always_inline)) void rasterize_inline(Mask *mask, i
 }
 
 /**
- * @brief Rasterizes a capsule distance field over a pixel window.
- * @param mask Target mask.
- * @param left Window left in canvas coordinates.
- * @param top Window top in canvas coordinates.
- * @param right Window right (exclusive) in canvas coordinates.
- * @param bottom Window bottom (exclusive) in canvas coordinates.
- * @param context CapsuleShape pointer.
+ * @brief Coverage of four neighboring pixels by a filled capsule; the same operations as capsule_distance in
+ * the same order, so that both give identical bytes.
+ * @param shape Capsule.
+ * @param x First pixel.
+ * @param y Row.
+ * @return Four coverage values, first pixel in the lowest byte.
  */
-static void rasterize_capsule(Mask *mask, int left, int top, int right, int bottom, const void *context)
+static inline uint32_t capsule_cover_four(const CapsuleShape *shape, int x, int y)
 {
-    rasterize_inline(mask, left, top, right, bottom, capsule_distance, NULL, context, -1.0f, 0.0f);
+    float dx = shape->to.x - shape->from.x;
+    float dy = shape->to.y - shape->from.y;
+    float lengthSquared = dx * dx + dy * dy;
+    __m128 zero = _mm_setzero_ps();
+    __m128 one = _mm_set1_ps(1.0f);
+    __m128 half = _mm_set1_ps(0.5f);
+    __m128 px =
+        _mm_add_ps(_mm_cvtepi32_ps(_mm_add_epi32(_mm_set1_epi32(x), _mm_setr_epi32(0, 1, 2, 3))), half);
+    float py = (float)y + 0.5f;
+    __m128 t = zero;
+    if (lengthSquared > 0.0f) {
+        __m128 along = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(px, _mm_set1_ps(shape->from.x)), _mm_set1_ps(dx)),
+                                  _mm_set1_ps((py - shape->from.y) * dy));
+        t = _mm_min_ps(_mm_max_ps(_mm_div_ps(along, _mm_set1_ps(lengthSquared)), zero), one);
+    }
+    __m128 ox = _mm_sub_ps(_mm_add_ps(_mm_set1_ps(shape->from.x), _mm_mul_ps(_mm_set1_ps(dx), t)), px);
+    __m128 oy =
+        _mm_sub_ps(_mm_add_ps(_mm_set1_ps(shape->from.y), _mm_mul_ps(_mm_set1_ps(dy), t)), _mm_set1_ps(py));
+    __m128 radius = _mm_add_ps(_mm_set1_ps(shape->radiusFrom),
+                               _mm_mul_ps(_mm_set1_ps(shape->radiusTo - shape->radiusFrom), t));
+    __m128 d = _mm_sub_ps(_mm_sqrt_ps(_mm_add_ps(_mm_mul_ps(ox, ox), _mm_mul_ps(oy, oy))), radius);
+    __m128 cover = _mm_min_ps(_mm_max_ps(_mm_sub_ps(half, d), zero), one);
+    __m128i value = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(cover, _mm_set1_ps(255.0f)), half));
+    value = _mm_packs_epi32(value, value);
+    return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(value, value));
+}
+
+/**
+ * @brief Adds one row of a filled capsule to a mask.
+ * @param mask Target mask.
+ * @param left First pixel in canvas coordinates; clipped to the mask.
+ * @param right One past the last pixel; clipped to the mask.
+ * @param y Row in canvas coordinates; must lie inside the mask.
+ * @param shape Capsule.
+ */
+static void rasterize_capsule_row(Mask *mask, int left, int right, int y, const CapsuleShape *shape)
+{
+    left = left < mask->x ? mask->x : left;
+    right = right > mask->x + mask->width ? mask->x + mask->width : right;
+    uint8_t *row = mask->coverage + (size_t)(y - mask->y) * mask->width - mask->x;
+    int x = left;
+    for (; x + 4 <= right; x += 4) {
+        uint32_t known;
+        memcpy(&known, row + x, sizeof known);
+        if (known == 0xFFFFFFFFu) {
+            continue;
+        }
+        __m128i cover = _mm_cvtsi32_si128((int)capsule_cover_four(shape, x, y));
+        known = (uint32_t)_mm_cvtsi128_si32(_mm_max_epu8(cover, _mm_cvtsi32_si128((int)known)));
+        memcpy(row + x, &known, sizeof known);
+    }
+    rasterize_run(row, y, x, right, capsule_distance, shape, -1.0f, 0.0f);
 }
 
 /**
@@ -379,7 +430,7 @@ void mask_add_capsule(Mask *mask, Point from, Point to, float radiusFrom, float 
         float xb = from.x + (to.x - from.x) * t1;
         int left = (int)floorf((xa < xb ? xa : xb) - reach);
         int right = (int)ceilf((xa < xb ? xb : xa) + reach);
-        rasterize_capsule(mask, left, y, right, y + 1, &shape);
+        rasterize_capsule_row(mask, left, right, y, &shape);
     }
 }
 
