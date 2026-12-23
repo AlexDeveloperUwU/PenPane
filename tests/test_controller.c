@@ -572,7 +572,9 @@ static void test_translucent_stroke_repaints_tail(void)
         sample = sample_at(&fixture, 400 + radius * cosf(angle), 300 + radius * sinf(angle), false);
         controller_pointer_move(&fixture.controller, &sample, true);
     }
+    controller_pointer_up(&fixture.controller, &sample);
     controller_take_dirty(&fixture.controller, &repaint, &direct);
+    assert(fixture.scene.count == 2 && repaint.rect.right - repaint.rect.left < 160);
     render_scene(&fixture.canvas, &fixture.scene, &repaint.rect, 0);
     controller_draw_overlays(&fixture.controller, &fixture.canvas, &repaint.rect, 0);
     render_scene(&whole, &fixture.scene, &all, 0);

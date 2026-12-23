@@ -268,6 +268,18 @@ static bool begin_draft(Controller *controller, const PointerSample *sample)
 }
 
 /**
+ * @brief Tells whether new parts of a stroke can be painted over what is already there; anything translucent
+ * has to be repainted together with what lies below it.
+ * @param stroke Pen element.
+ * @return true for fully opaque strokes.
+ */
+static bool paints_directly(const Element *stroke)
+{
+    return stroke->style.opacity >= 0.999f && (stroke->style.stroke >> 24) == 0xFF &&
+           !stroke->style.highlighter;
+}
+
+/**
  * @brief Draws the newest pen segments directly or schedules a repaint.
  * @param controller Controller holding the pen draft.
  */
@@ -275,10 +287,8 @@ static void flush_pen_draft(Controller *controller)
 {
     Element *draft = &controller->draft;
     RECT everything = canvas_area(controller->canvas);
-    bool opaque =
-        draft->style.opacity >= 0.999f && (draft->style.stroke >> 24) == 0xFF && !draft->style.highlighter;
     int firstGroup = controller->penGroup > 0 ? controller->penGroup - 1 : 0;
-    if (opaque) {
+    if (paints_directly(draft)) {
         RECT touched = render_pen_tail(controller->canvas, draft, firstGroup, &everything);
         dirty_add(&controller->direct, touched);
     } else {
@@ -478,13 +488,23 @@ static void finish_draft(Controller *controller)
     } else if (draft->type == ELEMENT_LINE) {
         keep = hypotf(draft->to.x - draft->from.x, draft->to.y - draft->from.y) >= MIN_SHAPE_SIZE;
     }
-    repaint_add(controller, controller->draftBounds);
+    RECT changed = controller->draftBounds;
+    bool painted = draft->type == ELEMENT_PEN && !paints_directly(draft);
+    if (painted) {
+        changed = render_pen_tail_bounds(draft, controller->penGroup - 1);
+    }
+    Dirty pending = controller->scene->dirty;
     if (keep && scene_add(controller->scene, draft)) {
+        if (painted) {
+            controller->scene->dirty = pending;
+        }
         scene_commit(controller->scene);
         controller->toolFinished = true;
     } else {
+        changed = controller->draftBounds;
         element_free(draft);
     }
+    repaint_add(controller, changed);
     controller->hasDraft = false;
 }
 
