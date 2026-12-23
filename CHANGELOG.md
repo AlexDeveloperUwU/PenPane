@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - Letting go after a long translucent or highlighter stroke no longer repaints all of it, which could cause a short hitch.
 - Following an attached window asks Windows for less redrawing, which PenPane never needed.
 - Rendered texts are kept while drawing, so repainting around them is quicker; they are freed when PenPane is idle.
+- The toolbar appears sooner at launch: the other panels are prepared right after it.
 
 ### Fixed
 

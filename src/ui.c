@@ -1258,6 +1258,23 @@ static LRESULT CALLBACK island_procedure(HWND window, UINT message, WPARAM wpara
     }
 }
 
+/**
+ * @brief Creates the hidden window of an island, left out of screen captures when the settings ask for it.
+ * @param island Island without a window.
+ * @return false when the window could not be created.
+ */
+static bool island_create_window(Island *island)
+{
+    const Ui *ui = island->ui;
+    island->window =
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, ISLAND_CLASS,
+                        L"PenPane island", WS_POPUP, 0, 0, 1, 1, NULL, NULL, ui->instance, island);
+    if (island->window && ui->settings.excludeFromCapture) {
+        SetWindowDisplayAffinity(island->window, EXCLUDE_FROM_CAPTURE);
+    }
+    return island->window != NULL;
+}
+
 Ui *ui_create(HINSTANCE instance, UiEventHandler handler, void *user, const UiSettings *settings)
 {
     Ui *ui = calloc(1, sizeof *ui);
@@ -1286,22 +1303,20 @@ Ui *ui_create(HINSTANCE instance, UiEventHandler handler, void *user, const UiSe
         island->hover = -1;
         island->pressed = -1;
         island->awaitFirstHover = i == PANEL_TOOLBAR;
-        island->window =
-            CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, ISLAND_CLASS,
-                            L"PenPane island", WS_POPUP, 0, 0, 1, 1, NULL, NULL, instance, island);
-        if (!island->window) {
-            ui_destroy(ui);
-            return NULL;
+        if (i == PANEL_TOOLBAR) {
+            if (!island_create_window(island)) {
+                ui_destroy(ui);
+                return NULL;
+            }
+            island_read_scale(island);
         }
-        island_read_scale(island);
+        island->scale = ui->islands[PANEL_TOOLBAR].scale;
+        island->margin = ui->islands[PANEL_TOOLBAR].margin;
         island_build_layout(island, &island->layout);
         if (settings->placement[i].set) {
             island->x = settings->placement[i].x;
             island->y = settings->placement[i].y;
         }
-    }
-    if (settings->excludeFromCapture) {
-        ui_set_capture_excluded(ui, true);
     }
     return ui;
 }
@@ -1350,13 +1365,18 @@ void ui_apply_settings(Ui *ui, const UiSettings *settings)
     }
 }
 
-void ui_set_visible(Ui *ui, bool visible, bool drawing)
+bool ui_set_visible(Ui *ui, bool visible, bool drawing)
 {
     ui->visible = visible;
     ui->drawing = drawing;
     for (int i = 0; i < PANEL_ISLAND_COUNT; i++) {
-        island_refresh_visibility(&ui->islands[i]);
+        Island *island = &ui->islands[i];
+        if (!island->window && !island_create_window(island)) {
+            return false;
+        }
+        island_refresh_visibility(island);
     }
+    return true;
 }
 
 void ui_set_capture_hidden(Ui *ui, bool hidden)
@@ -1436,7 +1456,8 @@ bool ui_set_capture_excluded(Ui *ui, bool exclude)
 {
     bool ok = true;
     for (int i = 0; i < PANEL_ISLAND_COUNT; i++) {
-        if (!SetWindowDisplayAffinity(ui->islands[i].window, exclude ? EXCLUDE_FROM_CAPTURE : 0)) {
+        HWND window = ui->islands[i].window;
+        if (window && !SetWindowDisplayAffinity(window, exclude ? EXCLUDE_FROM_CAPTURE : 0)) {
             ok = false;
         }
     }

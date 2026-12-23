@@ -115,8 +115,52 @@ static void test_capture_hide_restores_panels(void)
     ui_destroy(ui);
 }
 
+/**
+ * @brief Counts the panel windows of this process and those left out of captures.
+ * @param excluded Receives how many are left out of captures.
+ * @return Number of panel windows.
+ */
+static int count_panels(int *excluded)
+{
+    int count = 0;
+    *excluded = 0;
+    HWND window = NULL;
+    while ((window = FindWindowExW(NULL, window, NULL, L"PenPane island")) != NULL) {
+        DWORD process = 0;
+        DWORD affinity = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId()) {
+            count++;
+            *excluded += GetWindowDisplayAffinity(window, &affinity) && affinity != 0;
+        }
+    }
+    return count;
+}
+
+/**
+ * @brief Showing the UI creates every panel once, all of them left out of captures when the settings say so.
+ */
+static void test_panels_follow_the_toolbar(void)
+{
+    UiSettings settings;
+    memset(&settings, 0, sizeof settings);
+    settings.excludeFromCapture = true;
+    Ui *ui = ui_create(GetModuleHandleW(NULL), ignore_event, NULL, &settings);
+    assert(ui);
+    int excluded;
+    assert(count_panels(&excluded) == 1 && excluded == 1);
+    assert(ui_set_capture_excluded(ui, true));
+    assert(ui_set_visible(ui, true, false));
+    int panels = count_panels(&excluded);
+    assert(panels > 1 && excluded == panels);
+    assert(ui_set_visible(ui, true, true));
+    assert(count_panels(&excluded) == panels);
+    ui_destroy(ui);
+}
+
 int main(void)
 {
+    test_panels_follow_the_toolbar();
     test_toolbar_stays_centered();
     test_capture_hide_restores_panels();
     printf("toolbar tests passed\n");

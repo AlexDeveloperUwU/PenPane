@@ -197,7 +197,7 @@ typedef void (*UiEventHandler)(void *user, const UiEvent *event);
 typedef struct Ui Ui;
 
 /**
- * @brief Creates the three island windows, hidden.
+ * @brief Creates the hidden toolbar; ui_set_visible creates the windows of the other islands.
  * @param instance Module instance used to register window classes.
  * @param handler Receives user choices; called from the UI thread inside window messages.
  * @param user Opaque pointer forwarded to the handler.
@@ -240,8 +240,9 @@ void ui_apply_settings(Ui *ui, const UiSettings *settings);
  * @param ui Instance to change.
  * @param visible false hides every island.
  * @param drawing true while the overlay captures input.
+ * @return false when the window of an island could not be created; only the first call creates windows.
  */
-void ui_set_visible(Ui *ui, bool visible, bool drawing);
+bool ui_set_visible(Ui *ui, bool visible, bool drawing);
 
 /**
  * @brief Hides every panel for a screenshot and brings them back as they were, collapsed or not.
