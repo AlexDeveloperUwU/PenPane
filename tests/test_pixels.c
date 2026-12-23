@@ -11,6 +11,7 @@
 
 #include "../src/canvas.h"
 #include "../src/element.h"
+#include "../src/hatch.h"
 #include "../src/pen.h"
 #include "../src/raster.h"
 
@@ -268,6 +269,52 @@ static void test_polygons_match_reference(void)
     }
 }
 
+/**
+ * @brief Coverage of parallel lines at a signed distance, straight from the definition.
+ */
+static float line_reference(float distance, float gap, float half)
+{
+    float offset = distance - gap * floorf(distance / gap);
+    float cover = half + 0.5f - (offset < gap - offset ? offset : gap - offset);
+    return cover < 0.0f ? 0.0f : (cover > 1.0f ? 1.0f : cover);
+}
+
+/**
+ * @brief Hatched masks match the reference for both patterns, many widths, origins and row lengths.
+ */
+static void test_hatch_matches_reference(void)
+{
+    uint32_t seed = 6;
+    for (int round = 0; round < 300; round++) {
+        Mask mask;
+        assert(mask_create(&mask, next_random(&seed, 300) - 150, next_random(&seed, 300) - 150,
+                           1 + next_random(&seed, SIDE), 40));
+        int count = mask.width * mask.height;
+        uint8_t *before = malloc((size_t)count);
+        assert(before);
+        for (int i = 0; i < count; i++) {
+            before[i] = (uint8_t)next_random(&seed, 256);
+        }
+        memcpy(mask.coverage, before, (size_t)count);
+        Point origin = {(float)next_random(&seed, 3000) / 7.0f - 200.0f,
+                        (float)next_random(&seed, 3000) / 7.0f - 200.0f};
+        float width = (float)(1 + round % 9);
+        bool crossed = round % 2 == 0;
+        mask_apply_hatch(&mask, origin, crossed ? FILL_STYLE_CROSS_HATCH : FILL_STYLE_HACHURE, width);
+        float gap = fmaxf(width * 4.0f, 8.0f);
+        float half = fmaxf(width, 1.5f) * 0.5f;
+        for (int i = 0; i < count; i++) {
+            float x = (float)(mask.x + i % mask.width) + 0.5f - origin.x;
+            float y = (float)(mask.y + i / mask.width) + 0.5f - origin.y;
+            float stripe = line_reference((x + y) * 0.70710678f, gap, half);
+            stripe = crossed ? fmaxf(stripe, line_reference((x - y) * 0.70710678f, gap, half)) : stripe;
+            assert(mask.coverage[i] == (uint8_t)lroundf((float)before[i] * stripe));
+        }
+        free(before);
+        mask_destroy(&mask);
+    }
+}
+
 int main(void)
 {
     test_capsules_match_reference();
@@ -275,6 +322,7 @@ int main(void)
     test_clipped_stroke_matches_full();
     test_blend_matches_reference();
     test_polygons_match_reference();
+    test_hatch_matches_reference();
     printf("pixel tests passed\n");
     return 0;
 }
