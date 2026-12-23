@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Drawing shapes and strokes skips pixels that are already covered and strokes outside the repainted area, so erasing among many drawings responds sooner.
+- Texts that were measured before are not measured again, which speeds up erasing and moving with many texts on screen.
 
 ### Fixed
 

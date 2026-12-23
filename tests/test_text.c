@@ -56,8 +56,32 @@ static void test_mask_alignment(void)
     assert(right > width / 2);
 }
 
+/**
+ * @brief Repeated measurements agree with the first one, and font, size and text are told apart.
+ */
+static void test_measure_repeats(void)
+{
+    static const wchar_t *const TEXTS[] = {L"", L"W", L"i", L"WW", L"W\nW", L"\x00F1 sample"};
+    int sizes[2][2][6][2];
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < 2 * 2 * 6; i++) {
+            int *known = sizes[i & 1][(i >> 1) & 1][i >> 2];
+            int width;
+            int height;
+            text_measure((i & 1) ? TEXT_FONT_CANVAS : TEXT_FONT_UI, TEXTS[i >> 2], (i & 2) ? 40 : 16, &width,
+                         &height);
+            assert(pass == 0 || (width == known[0] && height == known[1]));
+            known[0] = width;
+            known[1] = height;
+        }
+    }
+    assert(sizes[0][1][1][0] > sizes[0][0][1][0] && sizes[0][0][3][0] > sizes[0][0][1][0]);
+    assert(sizes[0][0][4][1] > sizes[0][0][1][1] && sizes[0][0][1][0] > sizes[0][0][2][0]);
+}
+
 int main(void)
 {
+    test_measure_repeats();
     test_line_offset();
     test_mask_alignment();
     printf("text tests passed\n");

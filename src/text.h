@@ -27,7 +27,7 @@ typedef enum TextFont {
 TextFont text_font_for_face(int face);
 
 /**
- * @brief Measures text, supporting multiple lines separated by '\n'.
+ * @brief Measures text, supporting multiple lines separated by '\n'; recent results are remembered.
  * @param font Font role: UI uses Segoe UI; canvas uses a handwriting font when installed, the normal role
  *        Bahnschrift (else Segoe UI) and the legible role Cascadia Mono (else Consolas, then Segoe UI).
  * @param text Text to measure.

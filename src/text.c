@@ -11,6 +11,7 @@
 #define SURFACE_TRIM_BYTES (4 * 1024 * 1024)
 #define SURFACE_ROUNDING 64
 #define MASK_PADDING 2
+#define MEASURE_CACHE_SIZE 256
 #define MASK_MAX_PIXELS (32 * 1024 * 1024)
 
 /** @brief One cached GDI font. */
@@ -19,6 +20,13 @@ typedef struct CachedFont {
     int size;
     HFONT font;
 } CachedFont;
+
+/** @brief Remembered size of one text; hash 0 marks an empty slot. */
+typedef struct CachedSize {
+    uint64_t hash;
+    int width;
+    int height;
+} CachedSize;
 
 /** @brief Reused scratch surface that GDI draws white-on-black text into. */
 typedef struct Surface {
@@ -34,6 +42,7 @@ static CachedFont g_fonts[FONT_CACHE_SIZE];
 static int g_fontCount;
 static int g_fontNext;
 static Surface g_surface;
+static CachedSize g_sizes[MEASURE_CACHE_SIZE];
 static int g_canvasFaceKnown;
 static const wchar_t *g_canvasFace = L"Segoe UI";
 static const wchar_t *g_normalFace = L"Segoe UI";
@@ -252,12 +261,37 @@ TextFont text_font_for_face(int face)
     return face == 1 ? TEXT_FONT_CANVAS_NORMAL : (face == 2 ? TEXT_FONT_CANVAS_LEGIBLE : TEXT_FONT_CANVAS);
 }
 
+/**
+ * @brief Hashes a text with its font and size (FNV-1a over 64 bits).
+ * @return Hash that is never 0.
+ */
+static uint64_t measure_hash(TextFont font, const wchar_t *text, int pixelSize)
+{
+    uint64_t hash = 14695981039346656037ull;
+    hash = (hash ^ (uint64_t)font) * 1099511628211ull;
+    hash = (hash ^ (uint64_t)pixelSize) * 1099511628211ull;
+    for (; *text; text++) {
+        hash = (hash ^ *text) * 1099511628211ull;
+    }
+    return hash ? hash : 1;
+}
+
 void text_measure(TextFont font, const wchar_t *text, int pixelSize, int *width, int *height)
 {
     *width = 0;
     *height = 0;
+    if (!text) {
+        return;
+    }
+    uint64_t hash = measure_hash(font, text, pixelSize);
+    CachedSize *known = &g_sizes[(hash ^ (hash >> 32)) % MEASURE_CACHE_SIZE];
+    if (known->hash == hash) {
+        *width = known->width;
+        *height = known->height;
+        return;
+    }
     HFONT handle = font_get(font, pixelSize);
-    if (!handle || !text || !surface_ensure_dc()) {
+    if (!handle || !surface_ensure_dc()) {
         return;
     }
     HGDIOBJ previous = SelectObject(g_surface.dc, handle);
@@ -266,6 +300,9 @@ void text_measure(TextFont font, const wchar_t *text, int pixelSize, int *width,
     measure_selected(text, width, &lineHeight, &lines);
     *height = lineHeight * lines;
     SelectObject(g_surface.dc, previous);
+    if (*height > 0) {
+        *known = (CachedSize){hash, *width, *height};
+    }
 }
 
 int text_line_offset(int blockWidth, int lineWidth, int align)
