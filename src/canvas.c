@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "canvas.h"
 
+#include <emmintrin.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -85,16 +86,97 @@ void canvas_fill(Canvas *canvas, const RECT *area, Color color)
     }
 }
 
+/**
+ * @brief Blends two pixels held as 16-bit channels; every step stays below 65536, so nothing is rounded.
+ * @param target Current pixels.
+ * @param source Color with its alpha channel set to 255.
+ * @param alpha Source alpha of each pixel in all of its channels.
+ * @return Blended channels, identical to (source * alpha + target * (255 - alpha)) / 255.
+ */
+static inline __m128i blend_channels(__m128i target, __m128i source, __m128i alpha)
+{
+    __m128i inverse = _mm_sub_epi16(_mm_set1_epi16(255), alpha);
+    __m128i sum = _mm_add_epi16(_mm_mullo_epi16(source, alpha), _mm_mullo_epi16(target, inverse));
+    return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(sum, _mm_set1_epi16(1)), _mm_srli_epi16(sum, 8)), 8);
+}
+
+/**
+ * @brief Blends four neighboring pixels.
+ * @param row First pixel.
+ * @param cover Coverage of the four pixels, one byte each.
+ * @param solid Color with its alpha channel set to 255.
+ * @param colorAlpha Alpha of the color.
+ */
+static inline void blend_four(uint32_t *row, uint32_t cover, uint32_t solid, uint32_t colorAlpha)
+{
+    __m128i zero = _mm_setzero_si128();
+    __m128i wide = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)cover), zero);
+    __m128i scaled = _mm_mullo_epi16(wide, _mm_set1_epi16((short)colorAlpha));
+    __m128i alpha =
+        _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(scaled, _mm_set1_epi16(1)), _mm_srli_epi16(scaled, 8)), 8);
+    alpha = _mm_unpacklo_epi16(alpha, alpha);
+    __m128i source = _mm_unpacklo_epi8(_mm_set1_epi32((int)solid), zero);
+    __m128i target = _mm_loadu_si128((const __m128i *)(const void *)row);
+    __m128i low = blend_channels(_mm_unpacklo_epi8(target, zero), source, _mm_unpacklo_epi32(alpha, alpha));
+    __m128i high = blend_channels(_mm_unpackhi_epi8(target, zero), source, _mm_unpackhi_epi32(alpha, alpha));
+    _mm_storeu_si128((__m128i *)(void *)row, _mm_packus_epi16(low, high));
+}
+
+/**
+ * @brief Blends one pixel.
+ * @param target Current pixel.
+ * @param cover Coverage of the pixel.
+ * @param solid Color with its alpha channel set to 255.
+ * @param colorAlpha Alpha of the color.
+ * @return Blended pixel.
+ */
+static inline uint32_t blend_one(uint32_t target, uint32_t cover, uint32_t solid, uint32_t colorAlpha)
+{
+    uint32_t alpha = cover * colorAlpha / 255;
+    uint32_t inverse = 255 - alpha;
+    uint32_t result = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        result |= (((solid >> shift) & 0xFF) * alpha + ((target >> shift) & 0xFF) * inverse) / 255 << shift;
+    }
+    return result;
+}
+
+/**
+ * @brief Blends a color onto a run of pixels, passing over uncovered groups.
+ * @param row First pixel of the run.
+ * @param cover Coverage of each pixel.
+ * @param count Number of pixels.
+ * @param color Straight-alpha color.
+ */
+static void blend_row(uint32_t *row, const uint8_t *cover, int count, Color color)
+{
+    uint32_t solid = color | 0xFF000000u;
+    uint32_t colorAlpha = color >> 24;
+    int x = 0;
+    while (x + 16 <= count) {
+        __m128i group = _mm_loadu_si128((const __m128i *)(const void *)(cover + x));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(group, _mm_setzero_si128())) == 0xFFFF) {
+            x += 16;
+            continue;
+        }
+        for (int end = x + 16; x < end; x += 4) {
+            uint32_t four;
+            memcpy(&four, cover + x, sizeof four);
+            if (four != 0) {
+                blend_four(row + x, four, solid, colorAlpha);
+            }
+        }
+    }
+    for (; x < count; x++) {
+        row[x] = blend_one(row[x], cover[x], solid, colorAlpha);
+    }
+}
+
 void canvas_blend_coverage(Canvas *canvas, int originX, int originY, const uint8_t *coverage, int maskWidth,
                            int maskHeight, Color color)
 {
     originX -= canvas->originX;
     originY -= canvas->originY;
-    uint32_t colorAlpha = color >> 24;
-    uint32_t red = (color >> 16) & 0xFF;
-    uint32_t green = (color >> 8) & 0xFF;
-    uint32_t blue = color & 0xFF;
-    uint32_t solid = 0xFF000000u | (red << 16) | (green << 8) | blue;
     int first = originX < 0 ? -originX : 0;
     int last = originX + maskWidth > canvas->width ? canvas->width - originX : maskWidth;
 
@@ -104,32 +186,8 @@ void canvas_blend_coverage(Canvas *canvas, int originX, int originY, const uint8
             continue;
         }
         uint32_t *row = canvas->pixels + (size_t)y * canvas->width + originX;
-        const uint8_t *maskRow = coverage + (size_t)my * maskWidth;
-        for (int mx = first; mx < last; mx++) {
-            if (mx + 8 <= last) {
-                uint64_t group;
-                memcpy(&group, maskRow + mx, sizeof group);
-                if (group == 0) {
-                    mx += 7;
-                    continue;
-                }
-            }
-            uint32_t cover = maskRow[mx];
-            if (cover == 0) {
-                continue;
-            }
-            if (cover == 255 && colorAlpha == 255) {
-                row[mx] = solid;
-                continue;
-            }
-            uint32_t srcAlpha = cover * colorAlpha / 255;
-            uint32_t inverse = 255 - srcAlpha;
-            uint32_t dst = row[mx];
-            uint32_t outAlpha = srcAlpha + (dst >> 24) * inverse / 255;
-            uint32_t outRed = (red * srcAlpha + ((dst >> 16) & 0xFF) * inverse) / 255;
-            uint32_t outGreen = (green * srcAlpha + ((dst >> 8) & 0xFF) * inverse) / 255;
-            uint32_t outBlue = (blue * srcAlpha + (dst & 0xFF) * inverse) / 255;
-            row[mx] = (outAlpha << 24) | (outRed << 16) | (outGreen << 8) | outBlue;
+        if (first < last) {
+            blend_row(row + first, coverage + (size_t)my * maskWidth + first, last - first, color);
         }
     }
 }

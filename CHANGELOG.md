@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 - Following an attached window moves the drawings without sending their pixels to the screen again.
 - The panels around an attached window move together in one step.
 - PNG files and copies are compressed: saving takes less than half the time and memory, and files of typical drawings are several times smaller.
+- Colors are blended four pixels at a time, with the same result to the last bit.
 
 ### Fixed
 

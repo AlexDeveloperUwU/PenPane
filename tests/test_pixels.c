@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../src/canvas.h"
 #include "../src/element.h"
 #include "../src/pen.h"
 #include "../src/raster.h"
@@ -164,11 +165,48 @@ static void test_clipped_stroke_matches_full(void)
     }
 }
 
+/**
+ * @brief Blending matches the per-channel formula for every coverage and many colors, alphas and run lengths.
+ */
+static void test_blend_matches_reference(void)
+{
+    uint32_t seed = 4;
+    static uint8_t coverage[256 * 3];
+    for (int i = 0; i < 256 * 3; i++) {
+        coverage[i] = (uint8_t)(i < 256 ? i : (next_random(&seed, 3) ? 255 * next_random(&seed, 2) : i * 5));
+    }
+    Canvas canvas;
+    assert(canvas_create(&canvas, 256, 3));
+    for (int round = 0; round < 4000; round++) {
+        uint32_t before[256 * 3];
+        for (int i = 0; i < 256 * 3; i++) {
+            before[i] = (uint32_t)next_random(&seed, 1 << 24) << 8 ^ (uint32_t)next_random(&seed, 1 << 24);
+        }
+        memcpy(canvas.pixels, before, sizeof before);
+        Color color = (uint32_t)(round % 256) << 24 | (uint32_t)next_random(&seed, 1 << 24);
+        int shift = round % 7 - 3;
+        canvas_blend_coverage(&canvas, shift, 0, coverage, 256, 3, color);
+        for (int i = 0; i < 256 * 3; i++) {
+            int x = i % 256 - shift;
+            uint32_t cover = x < 0 || x > 255 ? 0 : coverage[i / 256 * 256 + x];
+            uint32_t alpha = cover * (color >> 24) / 255;
+            uint32_t expected = 0;
+            for (int bit = 0; bit < 32; bit += 8) {
+                uint32_t source = bit == 24 ? 255 : (color >> bit) & 0xFF;
+                expected |= (source * alpha + ((before[i] >> bit) & 0xFF) * (255 - alpha)) / 255 << bit;
+            }
+            assert(canvas.pixels[i] == expected);
+        }
+    }
+    canvas_destroy(&canvas);
+}
+
 int main(void)
 {
     test_capsules_match_reference();
     test_ink_stays_in_bounds();
     test_clipped_stroke_matches_full();
+    test_blend_matches_reference();
     printf("pixel tests passed\n");
     return 0;
 }
