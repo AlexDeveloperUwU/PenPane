@@ -67,6 +67,34 @@ void canvas_destroy(Canvas *canvas)
     memset(canvas, 0, sizeof *canvas);
 }
 
+/**
+ * @brief Sets a run of pixels, writing only the blocks that differ: most of a repainted area usually has the
+ * color already, and reading it is cheaper than writing it back to memory.
+ * @param row First pixel.
+ * @param count Number of pixels.
+ * @param value Premultiplied pixel value.
+ */
+static void fill_row(uint32_t *row, int count, uint32_t value)
+{
+    __m128i fill = _mm_set1_epi32((int)value);
+    int x = 0;
+    for (; x + 16 <= count; x += 16) {
+        __m128i *block = (__m128i *)(void *)(row + x);
+        __m128i same = _mm_cmpeq_epi32(_mm_loadu_si128(block), fill);
+        for (int i = 1; i < 4; i++) {
+            same = _mm_and_si128(same, _mm_cmpeq_epi32(_mm_loadu_si128(block + i), fill));
+        }
+        if (_mm_movemask_epi8(same) != 0xFFFF) {
+            for (int i = 0; i < 4; i++) {
+                _mm_storeu_si128(block + i, fill);
+            }
+        }
+    }
+    for (; x < count; x++) {
+        row[x] = value;
+    }
+}
+
 void canvas_fill(Canvas *canvas, const RECT *area, Color color)
 {
     int left = area->left - canvas->originX;
@@ -78,11 +106,8 @@ void canvas_fill(Canvas *canvas, const RECT *area, Color color)
     right = right > canvas->width ? canvas->width : right;
     bottom = bottom > canvas->height ? canvas->height : bottom;
     uint32_t value = premultiply(color);
-    for (int y = top; y < bottom; y++) {
-        uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
-        for (int x = left; x < right; x++) {
-            row[x] = value;
-        }
+    for (int y = top; y < bottom && left < right; y++) {
+        fill_row(canvas->pixels + (size_t)y * canvas->width + left, right - left, value);
     }
 }
 

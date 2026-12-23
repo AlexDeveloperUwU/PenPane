@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 - Filled rectangles and diamonds no longer add up pixels that lie fully inside the shape.
 - Hatched fills are computed four pixels at a time.
 - Ellipses, rounded rectangles and shadows are computed four pixels at a time as well.
+- Clearing an area for repainting only writes the pixels that change, which helps the laser and the eraser.
 
 ### Fixed
 
