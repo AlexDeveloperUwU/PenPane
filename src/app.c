@@ -140,7 +140,7 @@ static void app_sync_ui(void);
 
 /** @brief Keeps the panels around the attached window while it is in use, and at their own places otherwise.
  */
-static void dock_panels(void);
+static void dock_panels(WindowMoves *moves);
 
 /**
  * @brief Returns the scene of the current mode.
@@ -698,7 +698,9 @@ static void app_apply_state(void)
         if (!app.drawing) {
             restore_focus();
         }
-        overlay_set_bounds(&app.overlay, draw_area());
+        WindowMoves moves = {0};
+        overlay_set_bounds(&app.overlay, draw_area(), &moves);
+        window_moves_apply(&moves);
         app.overlay.pannable = app.whiteboard;
         if (!overlay_set_input_window(&app.overlay, two_window_mode(), app.instance) ||
             !overlay_set_surface(&app.overlay, wanted_surface())) {
@@ -722,7 +724,9 @@ static void app_apply_state(void)
         overlay_raise(&app.overlay);
     }
     if (app.ui) {
-        dock_panels();
+        WindowMoves moves = {0};
+        dock_panels(&moves);
+        window_moves_apply(&moves);
         ui_set_visible(app.ui, true, app.drawing || app.drawingsHidden);
         ui_raise(app.ui);
     }
@@ -867,15 +871,15 @@ static int monitor_holding(RECT area)
     return draw_monitor();
 }
 
-static void dock_panels(void)
+static void dock_panels(WindowMoves *moves)
 {
     if (!app.ui) {
         return;
     }
     if (app.attach.target && !app.whiteboard && (app.drawing || app.attach.inFront)) {
-        ui_dock(app.ui, &app.attach.bounds, app.monitors[monitor_holding(app.attach.bounds)].work);
+        ui_dock(app.ui, &app.attach.bounds, app.monitors[monitor_holding(app.attach.bounds)].work, moves);
     } else {
-        ui_dock(app.ui, NULL, app.monitors[panel_monitor()].work);
+        ui_dock(app.ui, NULL, app.monitors[panel_monitor()].work, moves);
     }
 }
 
@@ -904,16 +908,15 @@ static void detach_window(void)
 
 /**
  * @brief Moves the overlay and its surface to the current frame of the attached window.
+ * @param moves Receives the window moves.
  */
-static void follow_attached_window(void)
+static void follow_attached_window(WindowMoves *moves)
 {
-    overlay_set_bounds(&app.overlay, draw_area());
+    overlay_set_bounds(&app.overlay, draw_area(), moves);
     RECT wanted = wanted_surface();
     RECT current = canvas_area(&app.overlay.canvas);
     if (EqualRect(&wanted, &current)) {
-        if (!overlay_move(&app.overlay)) {
-            overlay_present(&app.overlay, NULL);
-        }
+        overlay_move(&app.overlay, moves);
     } else if (overlay_set_surface(&app.overlay, wanted)) {
         render_everything();
     } else {
@@ -943,10 +946,14 @@ static void handle_attach_change(void)
     } else if (!app.drawing && wasInFront != app.attach.inFront) {
         app_apply_state();
     } else if (!EqualRect(&before, &app.attach.bounds)) {
+        WindowMoves moves = {0};
         if (app.overlayReady) {
-            follow_attached_window();
+            follow_attached_window(&moves);
         }
-        dock_panels();
+        dock_panels(&moves);
+        if (!window_moves_apply(&moves) && app.overlayReady) {
+            overlay_present(&app.overlay, NULL);
+        }
     }
 }
 

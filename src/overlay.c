@@ -150,11 +150,10 @@ static POINT window_position(const Overlay *overlay)
     return position;
 }
 
-bool overlay_move(Overlay *overlay)
+void overlay_move(const Overlay *overlay, WindowMoves *moves)
 {
     POINT position = window_position(overlay);
-    return SetWindowPos(overlay->window, NULL, position.x, position.y, 0, 0,
-                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW) != 0;
+    window_moves_add(moves, overlay->window, (RECT){position.x, position.y, position.x, position.y});
 }
 
 void overlay_present(Overlay *overlay, const RECT *dirty)
@@ -199,12 +198,11 @@ void overlay_set_opacity(Overlay *overlay, unsigned char opacity)
     overlay->opacity = opacity;
 }
 
-void overlay_set_bounds(Overlay *overlay, RECT bounds)
+void overlay_set_bounds(Overlay *overlay, RECT bounds, WindowMoves *moves)
 {
     overlay->bounds = bounds;
     if (overlay->inputWindow) {
-        SetWindowPos(overlay->inputWindow, NULL, bounds.left, bounds.top, bounds.right - bounds.left,
-                     bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        window_moves_add(moves, overlay->inputWindow, bounds);
     }
 }
 

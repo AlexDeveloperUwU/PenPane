@@ -286,8 +286,9 @@ static void island_move_window(const Island *island)
 /**
  * @brief Moves the panels around the attached window for its current frame and their current sizes.
  * @param ui UI instance; nothing happens when it is not docked.
+ * @param moves Receives the moves of the visible panels.
  */
-static void place_docked(Ui *ui)
+static void place_docked(Ui *ui, WindowMoves *moves)
 {
     if (!ui->docked) {
         return;
@@ -302,7 +303,6 @@ static void place_docked(Ui *ui)
     DockSpace space = {ui->dockFrame, ui->dockWork, ui_px(ui->islands[PANEL_TOOLBAR].scale, DOCK_GAP),
                        ui->model.vertical};
     dock_place(&space, sizes, ui->dockPlace);
-    HDWP batch = BeginDeferWindowPos(PANEL_COUNT);
     for (int i = 0; i < PANEL_COUNT; i++) {
         Island *island = &ui->islands[i];
         int x = ui->dockPlace[i].x + ui->dockOffset[i].x;
@@ -313,17 +313,9 @@ static void place_docked(Ui *ui)
         }
         island->x = x;
         island->y = y;
-        if (island->shown && batch) {
-            batch = DeferWindowPos(batch, island->window, NULL, x - island->margin, y - island->margin, 0, 0,
-                                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
-        }
-    }
-    if (batch && EndDeferWindowPos(batch)) {
-        return;
-    }
-    for (int i = 0; i < PANEL_COUNT; i++) {
-        if (ui->islands[i].shown) {
-            island_move_window(&ui->islands[i]);
+        if (island->shown) {
+            POINT corner = {x - island->margin, y - island->margin};
+            window_moves_add(moves, island->window, (RECT){corner.x, corner.y, corner.x, corner.y});
         }
     }
 }
@@ -459,7 +451,9 @@ static void island_apply_geometry(Island *island)
 {
     int width;
     int height;
-    place_docked(island->ui);
+    WindowMoves moves = {0};
+    place_docked(island->ui, &moves);
+    window_moves_apply(&moves);
     island_content_size(island, &width, &height);
     int canvasWidth = width + 2 * island->margin;
     int canvasHeight = height + 2 * island->margin;
@@ -1387,13 +1381,13 @@ void ui_set_capture_hidden(Ui *ui, bool hidden)
     }
 }
 
-void ui_dock(Ui *ui, const RECT *frame, RECT workArea)
+void ui_dock(Ui *ui, const RECT *frame, RECT workArea, WindowMoves *moves)
 {
     if (frame) {
         ui->docked = true;
         ui->dockFrame = *frame;
         ui->dockWork = workArea;
-        place_docked(ui);
+        place_docked(ui, moves);
     } else if (ui->docked) {
         ui->docked = false;
         ui_place_defaults(ui, workArea, false);
@@ -1413,7 +1407,9 @@ void ui_place_defaults(Ui *ui, RECT workArea, bool forceAll)
             ui_forget_dock_offsets(ui);
             ui_place_defaults(ui, workArea, true);
             ui->docked = true;
-            place_docked(ui);
+            WindowMoves moves = {0};
+            place_docked(ui, &moves);
+            window_moves_apply(&moves);
         }
         return;
     }

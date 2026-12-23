@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format follows
 - Erasing across a full drawing repaints only the areas that changed, not everything between them.
 - Exporting to PNG or the clipboard is a little faster again.
 - The laser and the eraser trail use less CPU, as only the area along the trail is repainted.
+- Drawings and panels follow an attached window with less CPU, and now move in the same step.
 
 ### Fixed
 

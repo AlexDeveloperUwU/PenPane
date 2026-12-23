@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include "canvas.h"
+#include "window_moves.h"
 
 /** @brief Overlay window together with the surface it presents. */
 typedef struct Overlay {
@@ -105,11 +106,12 @@ void overlay_set_opacity(Overlay *overlay, unsigned char opacity);
 /**
  * @brief Records the screen rectangle of the monitor the overlay belongs to.
  *
- * The surface is not touched; call overlay_set_surface afterwards. The input window, when present, is moved.
+ * The surface is not touched; call overlay_set_surface afterwards.
  * @param overlay Target overlay.
  * @param bounds New monitor rectangle in virtual-desktop coordinates.
+ * @param moves Receives the move of the input window, when present.
  */
-void overlay_set_bounds(Overlay *overlay, RECT bounds);
+void overlay_set_bounds(Overlay *overlay, RECT bounds, WindowMoves *moves);
 
 /**
  * @brief Makes the surface cover a rectangle of the monitor, reallocating it only when the size changes.
@@ -123,11 +125,11 @@ void overlay_set_bounds(Overlay *overlay, RECT bounds);
 bool overlay_set_surface(Overlay *overlay, RECT area);
 
 /**
- * @brief Moves the overlay window to its bounds without presenting pixels again.
+ * @brief Takes the overlay window to its bounds without presenting pixels again.
  * @param overlay Target overlay whose surface already holds the right picture.
- * @return false when the window could not be moved.
+ * @param moves Receives the move.
  */
-bool overlay_move(Overlay *overlay);
+void overlay_move(const Overlay *overlay, WindowMoves *moves);
 
 /**
  * @brief Pushes the canvas to the screen at its origin inside the monitor, or over the whole monitor when the

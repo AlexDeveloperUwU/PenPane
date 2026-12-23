@@ -18,6 +18,7 @@
 #include "prefs.h"
 #include "style.h"
 #include "tool.h"
+#include "window_moves.h"
 
 /** @brief Tells whether an island is a dialog. */
 #define UI_PANEL_IS_DIALOG(panel) ((panel) >= PANEL_COUNT)
@@ -258,8 +259,9 @@ void ui_set_capture_hidden(Ui *ui, bool hidden);
  * @param ui Instance to change.
  * @param frame Window frame in screen coordinates, or NULL to undock.
  * @param workArea Work area of the monitor with the window, or the one that hosts the panels when undocking.
+ * @param moves Receives the moves of the visible panels while docked; undocking moves them at once.
  */
-void ui_dock(Ui *ui, const RECT *frame, RECT workArea);
+void ui_dock(Ui *ui, const RECT *frame, RECT workArea, WindowMoves *moves);
 
 /**
  * @brief Forgets how far docked panels were dragged, for when the window changes. Nothing moves until
