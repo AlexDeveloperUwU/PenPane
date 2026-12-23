@@ -123,6 +123,13 @@ void overlay_set_bounds(Overlay *overlay, RECT bounds);
 bool overlay_set_surface(Overlay *overlay, RECT area);
 
 /**
+ * @brief Moves the overlay window to its bounds without presenting pixels again.
+ * @param overlay Target overlay whose surface already holds the right picture.
+ * @return false when the window could not be moved.
+ */
+bool overlay_move(Overlay *overlay);
+
+/**
  * @brief Pushes the canvas to the screen at its origin inside the monitor, or over the whole monitor when the
  * overlay is pannable (the origin is then the board position shown at the monitor's top-left corner).
  * @param overlay Target overlay.

@@ -135,6 +135,28 @@ static void wait_for_refresh(void)
     }
 }
 
+/**
+ * @brief Screen position of the window for the current bounds and surface.
+ * @param overlay Overlay to query.
+ * @return Top-left corner in virtual-desktop coordinates.
+ */
+static POINT window_position(const Overlay *overlay)
+{
+    POINT position = {overlay->bounds.left, overlay->bounds.top};
+    if (!overlay->pannable) {
+        position.x += overlay->canvas.originX;
+        position.y += overlay->canvas.originY;
+    }
+    return position;
+}
+
+bool overlay_move(Overlay *overlay)
+{
+    POINT position = window_position(overlay);
+    return SetWindowPos(overlay->window, NULL, position.x, position.y, 0, 0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
+}
+
 void overlay_present(Overlay *overlay, const RECT *dirty)
 {
     if (!overlay->canvas.dc) {
@@ -143,11 +165,7 @@ void overlay_present(Overlay *overlay, const RECT *dirty)
     if (overlay->vsync) {
         wait_for_refresh();
     }
-    POINT position = {overlay->bounds.left, overlay->bounds.top};
-    if (!overlay->pannable) {
-        position.x += overlay->canvas.originX;
-        position.y += overlay->canvas.originY;
-    }
+    POINT position = window_position(overlay);
     SIZE size = {overlay->canvas.width, overlay->canvas.height};
     POINT source = {0, 0};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, overlay->opacity, AC_SRC_ALPHA};

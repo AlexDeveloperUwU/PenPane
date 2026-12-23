@@ -907,7 +907,9 @@ static void follow_attached_window(void)
     RECT wanted = wanted_surface();
     RECT current = canvas_area(&app.overlay.canvas);
     if (EqualRect(&wanted, &current)) {
-        overlay_present(&app.overlay, NULL);
+        if (!overlay_move(&app.overlay)) {
+            overlay_present(&app.overlay, NULL);
+        }
     } else if (overlay_set_surface(&app.overlay, wanted)) {
         render_everything();
     } else {
