@@ -15,7 +15,7 @@
 #define TRAIL_LASER_STREAMLINE 0.4f
 #define TRAIL_ERASER_STREAMLINE 0.2f
 #define TRAIL_RELEASE_SPAN_MS 400u
-#define TRAIL_PIECE 24
+#define TRAIL_PIECE 12
 
 void trail_init(Trail *trail, float maxRadius, uint32_t lifetimeMs, Color color, bool laser)
 {
