@@ -390,6 +390,40 @@ void mask_destroy(Mask *mask)
     mask->width = mask->height = 0;
 }
 
+/**
+ * @brief Finds the columns of a row that a capsule can reach.
+ * @param shape Capsule to test.
+ * @param reach Largest radius plus the soft edge.
+ * @param centerY Center of the row.
+ * @param left Receives the first column.
+ * @param right Receives the column after the last one.
+ * @return false when the capsule does not reach the row.
+ */
+static bool capsule_row_span(const CapsuleShape *shape, float reach, float centerY, int *left, int *right)
+{
+    Point from = shape->from;
+    Point to = shape->to;
+    float dy = to.y - from.y;
+    float t0 = 0.0f;
+    float t1 = 1.0f;
+    if (fabsf(dy) > 1e-6f) {
+        float a = (centerY - reach - from.y) / dy;
+        float b = (centerY + reach - from.y) / dy;
+        t0 = clamp_unit(a < b ? a : b);
+        t1 = clamp_unit(a < b ? b : a);
+        if ((a < 0.0f && b < 0.0f) || (a > 1.0f && b > 1.0f)) {
+            return false;
+        }
+    } else if (fabsf(centerY - from.y) > reach) {
+        return false;
+    }
+    float xa = from.x + (to.x - from.x) * t0;
+    float xb = from.x + (to.x - from.x) * t1;
+    *left = (int)floorf((xa < xb ? xa : xb) - reach);
+    *right = (int)ceilf((xa < xb ? xb : xa) + reach);
+    return true;
+}
+
 void mask_add_capsule(Mask *mask, Point from, Point to, float radiusFrom, float radiusTo)
 {
     CapsuleShape shape = {from, to, radiusFrom, radiusTo};
@@ -408,27 +442,12 @@ void mask_add_capsule(Mask *mask, Point from, Point to, float radiusFrom, float 
     if (bottom > mask->y + mask->height) {
         bottom = mask->y + mask->height;
     }
-    float dy = to.y - from.y;
     for (int y = top; y < bottom; y++) {
-        float centerY = (float)y + 0.5f;
-        float t0 = 0.0f;
-        float t1 = 1.0f;
-        if (fabsf(dy) > 1e-6f) {
-            float a = (centerY - reach - from.y) / dy;
-            float b = (centerY + reach - from.y) / dy;
-            t0 = clamp_unit(a < b ? a : b);
-            t1 = clamp_unit(a < b ? b : a);
-            if ((a < 0.0f && b < 0.0f) || (a > 1.0f && b > 1.0f)) {
-                continue;
-            }
-        } else if (fabsf(centerY - from.y) > reach) {
-            continue;
+        int left;
+        int right;
+        if (capsule_row_span(&shape, reach, (float)y + 0.5f, &left, &right)) {
+            rasterize_capsule_row(mask, left, right, y, &shape);
         }
-        float xa = from.x + (to.x - from.x) * t0;
-        float xb = from.x + (to.x - from.x) * t1;
-        int left = (int)floorf((xa < xb ? xa : xb) - reach);
-        int right = (int)ceilf((xa < xb ? xb : xa) + reach);
-        rasterize_capsule_row(mask, left, right, y, &shape);
     }
 }
 

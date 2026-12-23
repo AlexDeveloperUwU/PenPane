@@ -354,30 +354,33 @@ static void filter_up(uint8_t *filtered, const uint8_t *current, const uint8_t *
 /**
  * @brief Compresses every row into the open data chunk.
  * @param writer Writer to extend.
- * @param rows Zeroed scratch for three rows: previous, current and filtered.
- * @param stride Distance between those rows in bytes.
  * @param rowBytes Row length including the filter byte.
  * @param height Number of rows.
  * @param source Row source.
  * @param user Pointer for the row source.
  * @return false when memory ran out.
  */
-static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBytes, int height,
-                      PngRowSource source, void *user)
+static bool put_image(Writer *writer, size_t rowBytes, int height, PngRowSource source, void *user)
 {
+    size_t stride = (rowBytes + 2 * (size_t)ROW_ALIGN - 1) / ROW_ALIGN * ROW_ALIGN;
+    uint8_t *rows = calloc(3, stride);
+    if (!rows) {
+        return false;
+    }
     Code codes[SYMBOL_COUNT];
     for (uint32_t i = 0; i < SYMBOL_COUNT; i++) {
         codes[i] = fixed_code(i);
     }
-    uint8_t *previous = rows;
-    uint8_t *current = rows + stride;
-    uint8_t *filtered = rows + 2 * stride;
+    uint8_t *previous = rows + PIXEL_BYTES - 1;
+    uint8_t *current = previous + stride;
+    uint8_t *filtered = current + stride;
     uint32_t adler = 1;
     put_bytes(writer, "\x78\x01", 2);
     put_bits(writer, 3, 3);
     filtered[0] = FILTER_UP;
     for (int y = 0; y < height; y++) {
         if (!writer_reserve(writer, rowBytes + rowBytes / 8 + TAIL_BYTES)) {
+            free(rows);
             return false;
         }
         source(user, y, current + 1);
@@ -388,6 +391,7 @@ static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBy
         previous = current;
         current = swap;
     }
+    free(rows);
     put_bits(writer, 0, 7);
     put_bits(writer, 0, (8 - writer->bitCount) % 8);
     store_u32(writer->data + writer->size, adler);
@@ -398,11 +402,8 @@ static bool put_image(Writer *writer, uint8_t *rows, size_t stride, size_t rowBy
 uint8_t *png_encode(int width, int height, PngRowSource source, void *user, size_t *size)
 {
     size_t rowBytes = (size_t)width * PIXEL_BYTES + 1;
-    size_t stride = (rowBytes + 2 * ROW_ALIGN - 1) / ROW_ALIGN * ROW_ALIGN;
-    uint8_t *rows = calloc(3, stride);
     Writer writer = {0};
-    if (!rows || !writer_reserve(&writer, FIRST_CAPACITY)) {
-        free(rows);
+    if (!writer_reserve(&writer, FIRST_CAPACITY)) {
         return NULL;
     }
     static const uint8_t FORMAT[5] = {8, 6, 0, 0, 0};
@@ -415,8 +416,7 @@ uint8_t *png_encode(int width, int height, PngRowSource source, void *user, size
     put_bytes(&writer, FORMAT, sizeof FORMAT);
     chunk_end(&writer, chunk);
     chunk = chunk_begin(&writer, "IDAT");
-    bool complete = put_image(&writer, rows + PIXEL_BYTES - 1, stride, rowBytes, height, source, user);
-    free(rows);
+    bool complete = put_image(&writer, rowBytes, height, source, user);
     if (!complete) {
         free(writer.data);
         return NULL;

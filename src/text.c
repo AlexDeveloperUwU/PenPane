@@ -13,7 +13,7 @@
 #define MASK_PADDING 2
 #define MEASURE_CACHE_SIZE 256
 #define KEPT_MASKS 24
-#define KEPT_MASK_PIXELS (32 * 1024)
+#define KEPT_MASK_PIXELS 32768
 #define MASK_MAX_PIXELS (32 * 1024 * 1024)
 
 /** @brief One cached GDI font. */
