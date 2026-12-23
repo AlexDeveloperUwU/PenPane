@@ -8,34 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Drawing shapes and strokes skips pixels that are already covered and strokes outside the repainted area, so erasing among many drawings responds sooner.
-- Texts that were measured before are not measured again, which speeds up erasing and moving with many texts on screen.
-- Only the area a pen stroke really covers is repainted; before, it was up to twelve times the pen width wider on each side.
-- Translucent and highlighter strokes stay fluid however long they get: each move repaints the end of the stroke instead of all of it.
-- The eraser rules out drawings that are far away before looking at their outline.
-- Drawing with the laser no longer returns and requests its work memory again on every move.
+- Translucent and highlighter strokes stay fluid however long they get, and letting go no longer causes a hitch: only the end of the stroke is repainted.
+- Erasing, moving and resizing among hundreds of drawings respond much sooner. Only the areas that changed are repainted, pixels that cannot change are skipped, and far away drawings are ruled out early.
+- The laser and the eraser trail use less processor time, as only the area along the trail is repainted.
+- Shapes, strokes, hatched fills and colors are computed four pixels at a time, with identical pixels.
+- Sizes and pictures of texts are kept while drawing instead of being computed for every repaint; the pictures are freed when PenPane is idle.
+- PNG files and copies are compressed: exporting takes about a quarter of the time and less than half of the memory, and files of typical drawings are several times smaller.
+- Drawings and panels follow an attached window with a third of the processor time, and move in the same step.
+- Undoing and redoing a stroke repaints only the area of its ink; before, it was up to twelve times the pen width wider on each side.
 - Moving the pointer while drawing no longer recomputes the panels, which cannot change until the button is released.
-- Following an attached window moves the drawings without sending their pixels to the screen again.
-- The panels around an attached window move together in one step.
-- PNG files and copies are compressed: saving takes less than half the time and memory, and files of typical drawings are several times smaller.
-- Colors are blended four pixels at a time, with the same result to the last bit.
-- Strokes and lines are rasterized four pixels at a time, also with identical pixels.
-- Filled rectangles and diamonds no longer add up pixels that lie fully inside the shape.
-- Hatched fills are computed four pixels at a time.
-- Ellipses, rounded rectangles and shadows are computed four pixels at a time as well.
-- Clearing an area for repainting only writes the pixels that change, which helps the laser and the eraser.
-- Letting go after a long translucent or highlighter stroke no longer repaints all of it, which could cause a short hitch.
-- Following an attached window asks Windows for less redrawing, which PenPane never needed.
-- Rendered texts are kept while drawing, so repainting around them is quicker; they are freed when PenPane is idle.
 - The toolbar appears sooner at launch: the other panels are prepared right after it.
-- Erasing across a full drawing repaints only the areas that changed, not everything between them.
-- Exporting to PNG or the clipboard is a little faster again.
-- The laser and the eraser trail use less CPU, as only the area along the trail is repainted.
-- Drawings and panels follow an attached window with less CPU, and now move in the same step.
-- Trails are repainted in even shorter pieces, which also makes erasing in a full drawing cheaper.
-- Exported PNG files are checksummed four bytes at a time, so saving takes a little less.
-- Erasing across a full drawing repaints less around the trail.
-- Exporting reuses its compression codes, so saving takes a little less again.
 
 ### Fixed
 

@@ -66,3 +66,7 @@ One note per non-obvious decision, written from `_template.md`.
 | [0098](0098-whiteboard-is-infinite-and-pans-without-zoom.md) | The whiteboard is infinite and pans, without zoom |
 | [0099](0099-attach-to-a-window.md) | The overlay can attach to one window, and is only ever in one place |
 | [0100](0100-window-picker-and-docked-panels.md) | A picker chooses the window, and the panels dock outside it |
+| [0101](0101-pixel-loops-use-sse2.md) | Pixel loops work on four pixels at a time with SSE2 |
+| [0102](0102-changes-are-repainted-in-parts.md) | Changes are repainted in parts that follow the ink |
+| [0103](0103-exports-are-compressed-row-by-row.md) | Exports are compressed and encoded row by row |
+| [0104](0104-windows-move-in-one-batch.md) | Windows that belong together move in one batch |
