@@ -22,7 +22,7 @@ typedef struct FloatRect {
     float bottom;
 } FloatRect;
 
-#define DIRTY_PARTS 16
+#define DIRTY_PARTS 32
 
 /** @brief Changed rectangles awaiting repaint. */
 typedef struct Dirty {

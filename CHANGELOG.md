@@ -34,6 +34,7 @@ All notable changes to this project are documented here. The format follows
 - Drawings and panels follow an attached window with less CPU, and now move in the same step.
 - Trails are repainted in even shorter pieces, which also makes erasing in a full drawing cheaper.
 - Exported PNG files are checksummed four bytes at a time, so saving takes a little less.
+- Erasing across a full drawing repaints less around the trail.
 
 ### Fixed
 
