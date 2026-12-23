@@ -273,17 +273,31 @@ static uint32_t adler32_update(uint32_t adler, const uint8_t *data, size_t lengt
  */
 static uint32_t crc32_of(const uint8_t *data, size_t length)
 {
-    uint32_t table[256];
+    uint32_t table[4][256];
     for (uint32_t i = 0; i < 256; i++) {
         uint32_t value = i;
         for (int bit = 0; bit < 8; bit++) {
             value = (value >> 1) ^ (0xEDB88320u & (0u - (value & 1u)));
         }
-        table[i] = value;
+        table[0][i] = value;
+    }
+    for (int step = 1; step < 4; step++) {
+        for (int i = 0; i < 256; i++) {
+            uint32_t value = table[step - 1][i];
+            table[step][i] = (value >> 8) ^ table[0][value & 0xFF];
+        }
     }
     uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < length; i++) {
-        crc = (crc >> 8) ^ table[(crc ^ data[i]) & 0xFF];
+    size_t at = 0;
+    for (; at + 4 <= length; at += 4) {
+        uint32_t four;
+        memcpy(&four, data + at, sizeof four);
+        four ^= crc;
+        crc = table[3][four & 0xFF] ^ table[2][(four >> 8) & 0xFF] ^ table[1][(four >> 16) & 0xFF] ^
+              table[0][four >> 24];
+    }
+    for (; at < length; at++) {
+        crc = (crc >> 8) ^ table[0][(crc ^ data[at]) & 0xFF];
     }
     return ~crc;
 }
